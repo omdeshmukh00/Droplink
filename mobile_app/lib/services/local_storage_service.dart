@@ -92,6 +92,68 @@ class LocalStorageService {
     return record;
   }
 
+  /// Moves/copies a streamed temp file into direct or bulk storage directory and saves history metadata.
+  static Future<HistoryRecordModel> saveReceivedFileFromPath({
+    required String fileName,
+    required String sourcePath,
+    required int fileSize,
+    bool isBulk = false,
+    String? bulkCode,
+    String? participantName,
+  }) async {
+    final cleanFileName = FileUtils.sanitizeFilename(fileName);
+    final Directory targetDir;
+    if (isBulk && bulkCode != null) {
+      targetDir = await getBulkStorageDirectory(
+        bulkCode: bulkCode,
+        date: DateTime.now(),
+        participant: participantName ?? 'Participant',
+      );
+    } else {
+      targetDir = await getDirectStorageDirectory();
+    }
+    final destPath = '${targetDir.path}/$cleanFileName';
+
+    final sourceFile = File(sourcePath);
+    if (await sourceFile.exists()) {
+      await sourceFile.copy(destPath);
+      try {
+        await sourceFile.delete();
+      } catch (_) {}
+    }
+
+    // Also mirror into public Downloads/DropLink if storage access permits
+    if (Platform.isAndroid) {
+      try {
+        final subFolder = isBulk && bulkCode != null
+            ? 'DropLink/Bulk/${FileUtils.sanitizePathSegment(bulkCode)}'
+            : 'DropLink';
+        final publicDir = Directory('/storage/emulated/0/Download/$subFolder');
+        if (!await publicDir.exists()) {
+          await publicDir.create(recursive: true);
+        }
+        await File(destPath).copy('${publicDir.path}/$cleanFileName');
+      } catch (_) {
+        // Ignore if scoped storage denies direct Download write
+      }
+    }
+
+    final record = HistoryRecordModel(
+      id: 'rec_${DateTime.now().millisecondsSinceEpoch}_${cleanFileName.hashCode.abs()}',
+      fileName: cleanFileName,
+      filePath: destPath,
+      fileSize: fileSize,
+      timestamp: DateTime.now(),
+      isSent: false,
+      isBulk: isBulk,
+      bulkCode: bulkCode,
+      participantName: participantName,
+    );
+
+    await addHistoryRecord(record);
+    return record;
+  }
+
   /// Adds a history record (sent or received) to local metadata
   static Future<void> addHistoryRecord(HistoryRecordModel record) async {
     try {

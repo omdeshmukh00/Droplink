@@ -4,10 +4,12 @@ import '../core/theme/theme_controller.dart';
 
 class DropLinkAppBar extends StatelessWidget implements PreferredSizeWidget {
   final ThemeController? themeController;
+  final VoidCallback? onOpenAiChat;
 
   const DropLinkAppBar({
     super.key,
     this.themeController,
+    this.onOpenAiChat,
   });
 
   @override
@@ -19,6 +21,48 @@ class DropLinkAppBar extends StatelessWidget implements PreferredSizeWidget {
       automaticallyImplyLeading: false,
       titleSpacing: 16,
       toolbarHeight: 64,
+      actions: [
+        if (onOpenAiChat != null)
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: InkWell(
+              key: const Key('ask_ai_button'),
+              onTap: onOpenAiChat,
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [AppColors.primary, Color(0xFF4F46E5)],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: AppColors.primary.withValues(alpha: 0.22),
+                      blurRadius: 8,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 15),
+                    SizedBox(width: 5),
+                    Text(
+                      'Ask AI',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

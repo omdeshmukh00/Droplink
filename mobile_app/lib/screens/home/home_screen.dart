@@ -14,9 +14,10 @@ class HomeScreen extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return SafeArea(
+      bottom: false,
       child: SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -38,11 +39,7 @@ class HomeScreen extends StatelessWidget {
             _buildBulkCard(context, isDark),
             const SizedBox(height: 16),
 
-            // 4. Feature Badges Row (No Login, Lightning Fast, Privacy First, Cross Platform)
-            _buildFeatureBadgesRow(context, isDark),
-            const SizedBox(height: 16),
-
-            // 5. Quote Banner at the Bottom
+            // 4. Quote Banner at the Bottom
             _buildQuoteBanner(context, isDark),
             const SizedBox(height: 12),
           ],
@@ -102,219 +99,176 @@ class HomeScreen extends StatelessWidget {
 
   // --- 2. SEND CARD ---
   Widget _buildSendCard(BuildContext context, bool isDark) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: () => onNavigateToTab(1), // Send Tab
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: isDark
-                  ? const [Color(0xFF0F1E36), Color(0xFF132238)]
-                  : const [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark ? const Color(0xFF1E3A8A) : const Color(0xFFBFDBFE),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF3B82F6)
-                    .withValues(alpha: isDark ? 0.12 : 0.08),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Icon Squircle
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF1E3A8A)
-                      : Colors.white.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Center(
-                  child: Transform.rotate(
-                    angle: -0.15,
-                    child: const Icon(
-                      Icons.near_me_rounded,
-                      color: Color(0xFF0052FF),
-                      size: 26,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Send',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Share files with\na device nearby',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  fontWeight: FontWeight.w500,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Forward Arrow Button
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF0052FF),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF0052FF).withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-            ],
-          ),
+    return _buildActionCard(
+      isDark: isDark,
+      onTap: () => onNavigateToTab(1),
+      gradientColors: isDark
+          ? const [Color(0xFF0F1E36), Color(0xFF132238)]
+          : const [Color(0xFFEFF6FF), Color(0xFFDBEAFE)],
+      borderColor: isDark ? const Color(0xFF1E3A8A) : const Color(0xFFBFDBFE),
+      shadowColor: const Color(0xFF3B82F6),
+      iconBackgroundColor: isDark
+          ? const Color(0xFF1E3A8A)
+          : Colors.white.withValues(alpha: 0.85),
+      icon: Transform.rotate(
+        angle: -0.15,
+        child: const Icon(
+          Icons.near_me_rounded,
+          color: Color(0xFF0052FF),
+          size: 22,
         ),
       ),
+      title: 'Send',
+      subtitle: 'Share files with a device nearby',
+      buttonColor: const Color(0xFF0052FF),
     );
   }
 
   // --- 2. RECEIVE CARD ---
   Widget _buildReceiveCard(BuildContext context, bool isDark) {
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: () => onNavigateToTab(2), // Receive Tab
+    return _buildActionCard(
+      isDark: isDark,
+      onTap: () => onNavigateToTab(2),
+      gradientColors: isDark
+          ? const [Color(0xFF062817), Color(0xFF0C2F20)]
+          : const [Color(0xFFF0FDF4), Color(0xFFDCFCE7)],
+      borderColor: isDark ? const Color(0xFF064E3B) : const Color(0xFFBBF7D0),
+      shadowColor: const Color(0xFF10B981),
+      iconBackgroundColor: isDark
+          ? const Color(0xFF064E3B)
+          : Colors.white.withValues(alpha: 0.85),
+      icon: const Icon(
+        Icons.download_rounded,
+        color: Color(0xFF059669),
+        size: 22,
+      ),
+      title: 'Receive',
+      subtitle: 'Get files from another device',
+      buttonColor: const Color(0xFF10B981),
+    );
+  }
+
+  Widget _buildActionCard({
+    required bool isDark,
+    required VoidCallback onTap,
+    required List<Color> gradientColors,
+    required Color borderColor,
+    required Color shadowColor,
+    required Color iconBackgroundColor,
+    required Widget icon,
+    required String title,
+    required String subtitle,
+    required Color buttonColor,
+  }) {
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: isDark
-                  ? const [Color(0xFF062817), Color(0xFF0C2F20)]
-                  : const [Color(0xFFF0FDF4), Color(0xFFDCFCE7)],
-            ),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDark ? const Color(0xFF064E3B) : const Color(0xFFBBF7D0),
-              width: 1.2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF10B981)
-                    .withValues(alpha: isDark ? 0.12 : 0.08),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: gradientColors,
               ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Icon Squircle
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF064E3B)
-                      : Colors.white.withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: borderColor,
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: shadowColor.withValues(alpha: isDark ? 0.12 : 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Icon Squircle
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: iconBackgroundColor,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Center(child: icon),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                        color: isDark ? Colors.white : const Color(0xFF0F172A),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          subtitle,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.25,
+                            fontWeight: FontWeight.w500,
+                            color: isDark
+                                ? const Color(0xFF94A3B8)
+                                : const Color(0xFF64748B),
+                          ),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                child: const Center(
-                  child: Icon(
-                    Icons.download_rounded,
-                    color: Color(0xFF059669),
-                    size: 26,
+                // Forward Arrow Button
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: buttonColor,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: buttonColor.withValues(alpha: 0.35),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.arrow_forward_rounded,
+                    color: Colors.white,
+                    size: 18,
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Receive',
-                style: TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.3,
-                  color: isDark ? Colors.white : const Color(0xFF0F172A),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Get files from\nanother device',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.35,
-                  fontWeight: FontWeight.w500,
-                  color: isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B),
-                ),
-              ),
-              const SizedBox(height: 16),
-              // Forward Arrow Button
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF10B981),
-                  shape: BoxShape.circle,
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF10B981).withValues(alpha: 0.35),
-                      blurRadius: 8,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Icon(
-                  Icons.arrow_forward_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -448,99 +402,7 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  // --- 4. FEATURE BADGES ROW ---
-  Widget _buildFeatureBadgesRow(BuildContext context, bool isDark) {
-    return Row(
-      children: [
-        Expanded(
-          child: _buildMetricCard(
-            context,
-            icon: Icons.shield_outlined,
-            label: 'No Login',
-            isDark: isDark,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _buildMetricCard(
-            context,
-            icon: Icons.bolt_rounded,
-            label: 'Lightning Fast',
-            isDark: isDark,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _buildMetricCard(
-            context,
-            icon: Icons.lock_outline_rounded,
-            label: 'Privacy First',
-            isDark: isDark,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _buildMetricCard(
-            context,
-            icon: Icons.group_rounded,
-            label: 'Cross Platform',
-            isDark: isDark,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildMetricCard(
-    BuildContext context, {
-    required IconData icon,
-    required String label,
-    required bool isDark,
-  }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
-      decoration: BoxDecoration(
-        color: isDark ? AppColors.darkCard : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isDark ? AppColors.darkBorder : const Color(0xFFE2E8F0),
-          width: 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.15 : 0.03),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            icon,
-            size: 22,
-            color: const Color(0xFF0052FF),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              height: 1.2,
-              color: isDark ? AppColors.darkTextPrimary : const Color(0xFF0F172A),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // --- 5. BOTTOM QUOTE BANNER ---
+  // --- 4. BOTTOM QUOTE BANNER ---
   Widget _buildQuoteBanner(BuildContext context, bool isDark) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as socket_io;
 import '../config/api_config.dart';
@@ -14,6 +15,8 @@ class SocketService {
     return _instance!;
   }
 
+  socket_io.Socket? get activeSocket => _socket;
+
   socket_io.Socket get socket {
     if (_socket == null) {
       initSocket();
@@ -22,7 +25,12 @@ class SocketService {
   }
 
   void initSocket() {
-    if (_socket != null && _socket!.connected) return;
+    if (_socket != null) {
+      if (!_socket!.connected) {
+        _socket!.connect();
+      }
+      return;
+    }
 
     final url = '${ApiConfig.apiBaseUrl}/socket';
     _socket = socket_io.io(
@@ -56,23 +64,110 @@ class SocketService {
     });
   }
 
+  Future<bool> ensureConnected({Duration timeout = const Duration(seconds: 8)}) async {
+    initSocket();
+    if (_socket?.connected == true) return true;
+
+    final completer = Completer<bool>();
+    late void Function(dynamic) onConnect;
+    late void Function(dynamic) onError;
+    Timer? timer;
+
+    void cleanup() {
+      timer?.cancel();
+      _socket?.off('connect', onConnect);
+      _socket?.off('connect_error', onError);
+    }
+
+    onConnect = (_) {
+      cleanup();
+      if (!completer.isCompleted) completer.complete(true);
+    };
+    onError = (_) {
+      // Keep waiting until timeout in case reconnection succeeds, unless timeout fires
+    };
+
+    _socket!.on('connect', onConnect);
+    _socket!.on('connect_error', onError);
+    timer = Timer(timeout, () {
+      cleanup();
+      if (!completer.isCompleted) completer.complete(_socket?.connected == true);
+    });
+
+    return completer.future;
+  }
+
   // --- Transfer Rooms ---
   void joinTransferRoom(String roomKey) {
-    socket.emit('join-transfer-room', {'roomKey': roomKey});
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
+    socket.emit('join-transfer-room', {'roomKey': normalizedKey});
   }
 
   void leaveTransferRoom(String roomKey) {
-    socket.emit('leave-transfer-room', {'roomKey': roomKey});
+    final socket = _socket;
+    if (socket == null) return;
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
+    socket.emit('leave-transfer-room', {'roomKey': normalizedKey});
+  }
+
+  Future<Map<String, dynamic>> verifyShareIdAsync(String shareId) async {
+    final connected = await ensureConnected(timeout: const Duration(seconds: 6));
+    if (!connected) {
+      return {'valid': false, 'message': 'Unable to reach signaling server'};
+    }
+
+    final completer = Completer<Map<String, dynamic>>();
+    final timer = Timer(const Duration(seconds: 10), () {
+      if (!completer.isCompleted) {
+        completer.complete({'valid': false, 'message': 'ShareID is Invalid'});
+      }
+    });
+
+    socket.emitWithAck('verify-share-id', {'shareId': shareId}, ack: (data) {
+      timer.cancel();
+      if (!completer.isCompleted) {
+        if (data is Map) {
+          completer.complete(Map<String, dynamic>.from(data));
+        } else {
+          completer.complete({'valid': false, 'message': 'Invalid response'});
+        }
+      }
+    });
+
+    return completer.future;
   }
 
   void verifyShareId(String shareId, void Function(Map<String, dynamic>) callback) {
-    socket.emitWithAck('verify-share-id', {'shareId': shareId}, ack: (data) {
-      if (data is Map) {
-        callback(Map<String, dynamic>.from(data));
-      } else {
-        callback({'valid': false, 'message': 'Invalid response'});
-      }
-    });
+    verifyShareIdAsync(shareId).then(callback);
+  }
+
+  // --- Pairing Verification ---
+  void sendPairingRequired({
+    required String roomKey,
+    required String verificationCode,
+    required String receiverName,
+    String? targetSocketId,
+  }) {
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
+    final payload = <String, dynamic>{
+      'roomKey': normalizedKey,
+      'verificationCode': verificationCode,
+      'receiverName': receiverName,
+    };
+    if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
+    socket.emit('pairing-required', payload);
+  }
+
+  void sendPairingVerified({
+    required String roomKey,
+    String? targetSocketId,
+  }) {
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
+    final payload = <String, dynamic>{
+      'roomKey': normalizedKey,
+    };
+    if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
+    socket.emit('pairing-verified', payload);
   }
 
   // --- WebRTC Signaling ---
@@ -82,8 +177,9 @@ class SocketService {
     String? targetSocketId,
     String? receiverName,
   }) {
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
     final payload = <String, dynamic>{
-      'roomKey': roomKey,
+      'roomKey': normalizedKey,
       'offer': offer,
     };
     if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
@@ -96,8 +192,9 @@ class SocketService {
     required dynamic answer,
     String? targetSocketId,
   }) {
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
     final payload = <String, dynamic>{
-      'roomKey': roomKey,
+      'roomKey': normalizedKey,
       'answer': answer,
     };
     if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
@@ -109,8 +206,9 @@ class SocketService {
     required dynamic candidate,
     String? targetSocketId,
   }) {
+    final normalizedKey = roomKey.startsWith('transfer:') ? roomKey : 'transfer:$roomKey';
     final payload = <String, dynamic>{
-      'roomKey': roomKey,
+      'roomKey': normalizedKey,
       'candidate': candidate,
     };
     if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
@@ -139,7 +237,51 @@ class SocketService {
   }
 
   void endBulkSession(String sessionId) {
+    final socket = _socket;
+    if (socket == null) return;
     socket.emit('bulk-end-session', {'sessionId': sessionId});
+  }
+
+  void sendBulkOffer({
+    required String sessionId,
+    required dynamic offer,
+    required String studentName,
+    String? participantId,
+    String? targetSocketId,
+  }) {
+    final payload = <String, dynamic>{
+      'sessionId': sessionId,
+      'offer': offer,
+      'studentName': studentName,
+    };
+    if (participantId != null) payload['participantId'] = participantId;
+    if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
+    socket.emit('bulk-webrtc-offer', payload);
+  }
+
+  void sendBulkAnswer({
+    required String sessionId,
+    required String targetSocketId,
+    required dynamic answer,
+  }) {
+    socket.emit('bulk-webrtc-answer', {
+      'sessionId': sessionId,
+      'targetSocketId': targetSocketId,
+      'answer': answer,
+    });
+  }
+
+  void sendBulkIceCandidate({
+    required String sessionId,
+    required dynamic candidate,
+    String? targetSocketId,
+  }) {
+    final payload = <String, dynamic>{
+      'sessionId': sessionId,
+      'candidate': candidate,
+    };
+    if (targetSocketId != null) payload['targetSocketId'] = targetSocketId;
+    socket.emit('bulk-webrtc-ice-candidate', payload);
   }
 
   void disconnect() {
