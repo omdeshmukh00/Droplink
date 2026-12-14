@@ -50,6 +50,10 @@ const envSchema = z
     MAX_BULK_FILE_SIZE: z.coerce.number().int().positive().default(2147483648),
     MAX_BULK_TOTAL_SIZE: z.coerce.number().int().positive().default(10737418240),
     MAX_DISPLAY_NAME_LENGTH: z.coerce.number().int().positive().default(40),
+
+    // Gemini AI Assistant Configuration
+    GOOGLE_GENERATIVE_AI: z.string().optional(),
+    GOOGLE_GENERATIVE_AI_MODEL: z.string().default('gemini-3.5-flash-lite'),
   })
   .refine(
     (data) => {

@@ -6,6 +6,7 @@ import { transferRoutes } from '../modules/transfer/transfer.routes';
 import { cleanupRoutes } from '../modules/cleanup/cleanup.routes';
 import { bulkRoutes } from '../modules/bulk/bulk.routes';
 import { webRtcRoutes } from '../modules/webrtc/webrtc.routes';
+import { aiRoutes } from '../modules/ai/ai.routes';
 
 const router = Router();
 
@@ -20,5 +21,6 @@ router.use('/download', downloadRoutes);
 router.use('/cleanup', cleanupRoutes);
 router.use('/bulk', bulkRoutes);
 router.use('/webrtc', webRtcRoutes);
+router.use('/ai', aiRoutes);
 
 export const v1Routes = router;

@@ -91,3 +91,25 @@ export const publicRateLimiter = rateLimit({
     );
   },
 });
+
+export const aiRateLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute window
+  max: 30, // 30 AI chat messages per minute
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: (req, res) => {
+    logger.warn('Security Event: AI Chat Rate Limit Hit', {
+      ip: req.ip,
+      path: req.originalUrl,
+      requestId: req.id,
+      userAgent: req.get('user-agent'),
+    });
+
+    ApiResponse.error(
+      res,
+      'AI assistant rate limit exceeded (30 messages/minute). Please slow down.',
+      HttpStatusCodes.TOO_MANY_REQUESTS,
+      ErrorCodes.RATE_LIMIT_EXCEEDED
+    );
+  },
+});
