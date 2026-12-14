@@ -853,6 +853,18 @@ function BulkPageContent() {
         </p>
       </div>
 
+      {codeFromUrl && (
+        <div className="md:hidden max-w-2xl mx-auto text-center">
+          <a
+            href={`droplink://bulk?code=${codeFromUrl.replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}`}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold shadow-sm transition-colors"
+          >
+            <Users className="w-3.5 h-3.5" />
+            <span>Open in DropLink Android App</span>
+          </a>
+        </div>
+      )}
+
       {/* Session Ended Alert Banner */}
       {sessionEndedMessage && (
         <div className="max-w-2xl mx-auto bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between text-amber-900">

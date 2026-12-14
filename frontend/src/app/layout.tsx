@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { Footer } from '@/components/Footer';
 import { PageTransition } from '@/components/PageTransition';
 import { InstallPrompt, PWAStatus } from '@/components/pwa';
+import { AiChatbot } from '@/components/AiChatbot';
 
 const inter = Inter({
   subsets: ['latin'],
@@ -62,6 +63,7 @@ export default function RootLayout({
           <PageTransition>{children}</PageTransition>
         </main>
         <InstallPrompt />
+        <AiChatbot />
         <Footer />
       </body>
     </html>

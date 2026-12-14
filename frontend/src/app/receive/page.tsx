@@ -11,6 +11,7 @@ import { getDefaultDeviceName } from '@/utils/systemInfo';
 
 export default function ReceivePage() {
   const [shareCodeInput, setShareCodeInput] = useState('');
+  const [urlDeepLinkCode, setUrlDeepLinkCode] = useState('');
   const [error, setError] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
 
@@ -120,6 +121,7 @@ export default function ReceivePage() {
       if (urlCode) {
         const normalized = normalizeShareId(urlCode);
         queueMicrotask(() => {
+          setUrlDeepLinkCode(normalized);
           setShareCodeInput(normalized);
           verifyAndConnect(normalized);
         });
@@ -329,6 +331,18 @@ export default function ReceivePage() {
           Enter Share ID (e.g. ABC92LKJD or ABC-92L-KJD) to receive P2P files directly.
         </p>
       </div>
+
+      {urlDeepLinkCode && (
+        <div className="md:hidden max-w-xl mx-auto mb-4 text-center">
+          <a
+            href={`droplink://receive?code=${urlDeepLinkCode}`}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Open in DropLink Android App</span>
+          </a>
+        </div>
+      )}
 
       <div className="bg-[#F6FFF9] rounded-3xl p-6 sm:p-8 border border-emerald-200 shadow-md max-w-xl mx-auto overflow-hidden box-border">
         {!activeShareId ? (
