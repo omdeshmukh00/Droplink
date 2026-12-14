@@ -242,6 +242,18 @@ class SocketService {
     socket.emit('bulk-end-session', {'sessionId': sessionId});
   }
 
+  void leaveBulkSession({
+    required String sessionId,
+    String? participantId,
+  }) {
+    final socket = _socket;
+    if (socket == null) return;
+    socket.emit('bulk-student-leave', {
+      'sessionId': sessionId,
+      if (participantId != null && participantId.isNotEmpty) 'participantId': participantId,
+    });
+  }
+
   void sendBulkOffer({
     required String sessionId,
     required dynamic offer,

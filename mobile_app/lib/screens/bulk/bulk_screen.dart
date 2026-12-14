@@ -62,6 +62,7 @@ class _BulkScreenState extends State<BulkScreen> {
   final List<_BulkParticipantInfo> _connectedParticipants = [];
   final List<HistoryRecordModel> _receivedFiles = [];
   final Map<String, WebRtcService> _hostPeers = {};
+  final Map<String, List<Map<String, dynamic>>> _pendingHostIceCandidates = {};
   double _hostReceiveProgress = 0.0;
   String _hostReceivingFileName = '';
   bool _isHostReceiving = false;
@@ -86,6 +87,7 @@ class _BulkScreenState extends State<BulkScreen> {
   String _uploadEta = '';
   String? _uploadStatus;
   WebRtcService? _participantRtc;
+  Timer? _participantUploadTimeout;
 
   @override
   void initState() {
@@ -215,20 +217,16 @@ class _BulkScreenState extends State<BulkScreen> {
       final list = raw['participants'];
       if (list is! List) return;
 
-      final merged = <String, _BulkParticipantInfo>{};
-      for (final existing in _connectedParticipants) {
-        final key = existing.participantId.isNotEmpty
-            ? existing.participantId
-            : existing.displayName.trim().toLowerCase();
-        merged[key] = existing;
-      }
+      final synced = <String, _BulkParticipantInfo>{};
       for (final item in list) {
         if (item is! Map) continue;
         final name = item['displayName']?.toString() ?? 'Participant';
         final pId = item['participantId']?.toString() ?? '';
         final sId = item['socketId']?.toString() ?? '';
-        final key = pId.isNotEmpty ? pId : name.trim().toLowerCase();
-        merged[key] = _BulkParticipantInfo(
+        final key = pId.isNotEmpty
+            ? pId
+            : (sId.isNotEmpty ? sId : name.trim().toLowerCase());
+        synced[key] = _BulkParticipantInfo(
           participantId: pId,
           displayName: name,
           socketId: sId,
@@ -238,7 +236,7 @@ class _BulkScreenState extends State<BulkScreen> {
       setState(() {
         _connectedParticipants
           ..clear()
-          ..addAll(merged.values);
+          ..addAll(synced.values);
       });
     });
 
@@ -324,6 +322,7 @@ class _BulkScreenState extends State<BulkScreen> {
 
         await rtc.initializePeerConnection(
           onIceCandidate: (candidate) {
+            if (candidate.candidate == null || candidate.candidate!.isEmpty) return;
             socketService.sendBulkIceCandidate(
               sessionId: session.sessionId,
               targetSocketId: senderSocketId,
@@ -334,9 +333,20 @@ class _BulkScreenState extends State<BulkScreen> {
               },
             );
           },
+          onConnectionStateChange: (state) {
+            debugPrint('📦 [Bulk Host] Peer $senderSocketId state -> $state');
+          },
         );
 
         await rtc.setRemoteDescriptionMap(Map<String, dynamic>.from(offerRaw));
+
+        final buffered = _pendingHostIceCandidates.remove(senderSocketId);
+        if (buffered != null) {
+          for (final cand in buffered) {
+            await rtc.addIceCandidateMap(cand);
+          }
+        }
+
         final answer = await rtc.createAnswerMap();
         socketService.sendBulkAnswer(
           sessionId: session.sessionId,
@@ -354,9 +364,12 @@ class _BulkScreenState extends State<BulkScreen> {
       final senderSocketId = data['senderSocketId']?.toString();
       final candRaw = data['candidate'];
       if (senderSocketId == null || candRaw is! Map) return;
+      final candMap = Map<String, dynamic>.from(candRaw);
       final peer = _hostPeers[senderSocketId];
       if (peer != null) {
-        await peer.addIceCandidateMap(Map<String, dynamic>.from(candRaw));
+        await peer.addIceCandidateMap(candMap);
+      } else {
+        _pendingHostIceCandidates.putIfAbsent(senderSocketId, () => []).add(candMap);
       }
     });
   }
@@ -379,6 +392,7 @@ class _BulkScreenState extends State<BulkScreen> {
       peer.dispose();
     }
     _hostPeers.clear();
+    _pendingHostIceCandidates.clear();
   }
 
   Future<void> _endHostSession() async {
@@ -553,9 +567,9 @@ class _BulkScreenState extends State<BulkScreen> {
       if (!mounted) return;
       final msg = (raw is Map ? raw['message']?.toString() : null) ??
           'The host has ended the bulk transfer session.';
+      _joinedSession = null;
       _cleanupParticipantConnections();
       setState(() {
-        _joinedSession = null;
         _queuedFiles.clear();
         _isUploading = false;
         _uploadStatus = msg;
@@ -591,6 +605,15 @@ class _BulkScreenState extends State<BulkScreen> {
   }
 
   void _cleanupParticipantConnections() {
+    _participantUploadTimeout?.cancel();
+    _participantUploadTimeout = null;
+    final joined = _joinedSession;
+    if (joined != null) {
+      SocketService.instance.leaveBulkSession(
+        sessionId: joined.sessionId,
+        participantId: joined.participantId,
+      );
+    }
     _detachParticipantSocketListeners();
     _participantRtc?.dispose();
     _participantRtc = null;
@@ -633,6 +656,7 @@ class _BulkScreenState extends State<BulkScreen> {
 
       await rtc.initializePeerConnection(
         onIceCandidate: (candidate) {
+          if (candidate.candidate == null || candidate.candidate!.isEmpty) return;
           socketService.sendBulkIceCandidate(
             sessionId: joined.sessionId,
             candidate: {
@@ -645,6 +669,8 @@ class _BulkScreenState extends State<BulkScreen> {
         onConnectionStateChange: (state) {
           if (!mounted) return;
           if (state.toString().contains('Failed')) {
+            _participantUploadTimeout?.cancel();
+            _participantUploadTimeout = null;
             setState(() {
               _isUploading = false;
               _uploadStatus = 'Connection to host failed. Please try again.';
@@ -653,9 +679,22 @@ class _BulkScreenState extends State<BulkScreen> {
         },
       );
 
+      _participantUploadTimeout?.cancel();
+      _participantUploadTimeout = Timer(const Duration(seconds: 30), () {
+        if (!mounted || !_isUploading) return;
+        _participantRtc?.dispose();
+        _participantRtc = null;
+        setState(() {
+          _isUploading = false;
+          _uploadStatus = 'Connection timed out. Could not establish DataChannel to Host. Please retry.';
+        });
+      });
+
       final channel = await rtc.createDataChannel(label: 'bulkFileTransfer');
       channel.onDataChannelState = (state) async {
         if (!state.toString().contains('Open')) return;
+        _participantUploadTimeout?.cancel();
+        _participantUploadTimeout = null;
         if (!mounted) return;
         setState(() {
           _uploadStatus = 'Streaming files to Host...';

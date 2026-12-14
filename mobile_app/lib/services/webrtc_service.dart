@@ -34,10 +34,22 @@ class WebRtcService {
   static const int _highWaterMarkBytes = 1024 * 1024; // 1 MB
   static const int _lowWaterMarkBytes = 256 * 1024; // 256 KB
 
+  static const Duration _iceConfigCacheTtl = Duration(minutes: 5);
+  static Map<String, dynamic>? _cachedNormalRtcConfig;
+  static DateTime? _cachedNormalFetchedAt;
+  static Map<String, dynamic>? _cachedTurnOnlyRtcConfig;
+  static DateTime? _cachedTurnOnlyFetchedAt;
+
   final ApiService _apiService;
   RTCPeerConnection? _peerConnection;
   RTCDataChannel? _dataChannel;
   final List<RTCIceCandidate> _iceCandidateQueue = [];
+  final List<Map<String, dynamic>> _preInitCandidateMaps = [];
+  bool _hasRemoteDescription = false;
+
+  @visibleForTesting
+  int get queuedCandidateCount =>
+      _preInitCandidateMaps.length + _iceCandidateQueue.length;
 
   // Incoming receive state
   IOSink? _incomingSink;
@@ -71,14 +83,36 @@ class WebRtcService {
   RTCDataChannel? get dataChannel => _dataChannel;
 
   Future<Map<String, dynamic>> buildRtcConfiguration({bool turnOnly = false}) async {
+    final now = DateTime.now();
+    if (turnOnly &&
+        _cachedTurnOnlyRtcConfig != null &&
+        _cachedTurnOnlyFetchedAt != null &&
+        now.difference(_cachedTurnOnlyFetchedAt!) < _iceConfigCacheTtl) {
+      return _cachedTurnOnlyRtcConfig!;
+    }
+    if (!turnOnly &&
+        _cachedNormalRtcConfig != null &&
+        _cachedNormalFetchedAt != null &&
+        now.difference(_cachedNormalFetchedAt!) < _iceConfigCacheTtl) {
+      return _cachedNormalRtcConfig!;
+    }
+
     try {
       final config = await _apiService.fetchWebRtcConfig(turnOnly: turnOnly);
       if (config.iceServers.isNotEmpty) {
-        return {
+        final mapped = {
           'iceServers': config.iceServers.map((s) => s.toMap()).toList(),
           'sdpSemantics': 'unified-plan',
           'iceTransportPolicy': config.isTurnOnlyMode ? 'relay' : 'all',
         };
+        if (turnOnly) {
+          _cachedTurnOnlyRtcConfig = mapped;
+          _cachedTurnOnlyFetchedAt = now;
+        } else {
+          _cachedNormalRtcConfig = mapped;
+          _cachedNormalFetchedAt = now;
+        }
+        return mapped;
       }
     } catch (e) {
       debugPrint('⚠️ [WebRTC] Failed to fetch server ICE config, using STUN fallback: $e');
@@ -104,10 +138,23 @@ class WebRtcService {
     void Function(RTCPeerConnectionState state)? onConnectionStateChange,
   }) async {
     connectionStateNotifier.value = TransferConnectionState.connecting;
+    _hasRemoteDescription = false;
     _iceCandidateQueue.clear();
 
     final rtcConfig = await buildRtcConfiguration(turnOnly: turnOnly);
     _peerConnection = await createPeerConnection(rtcConfig);
+
+    // Promote any ICE candidates received while buildRtcConfiguration/createPeerConnection ran.
+    if (_preInitCandidateMaps.isNotEmpty) {
+      final earlyMaps = List<Map<String, dynamic>>.from(_preInitCandidateMaps);
+      _preInitCandidateMaps.clear();
+      for (final m in earlyMaps) {
+        final cand = _candidateFromMap(m);
+        if (cand != null) {
+          _iceCandidateQueue.add(cand);
+        }
+      }
+    }
 
     _peerConnection!.onIceCandidate = (candidate) {
       if (onIceCandidate != null) onIceCandidate(candidate);
@@ -161,6 +208,14 @@ class WebRtcService {
     return {'sdp': answer.sdp, 'type': answer.type};
   }
 
+  RTCIceCandidate? _candidateFromMap(Map<String, dynamic> candMap) {
+    final candidateStr = candMap['candidate']?.toString() ?? '';
+    if (candidateStr.isEmpty) return null;
+    final sdpMid = candMap['sdpMid']?.toString();
+    final sdpMLineIndex = (candMap['sdpMLineIndex'] as num?)?.toInt();
+    return RTCIceCandidate(candidateStr, sdpMid, sdpMLineIndex);
+  }
+
   Future<void> setRemoteDescriptionMap(Map<String, dynamic> descMap) async {
     if (_peerConnection == null) {
       throw StateError('PeerConnection not initialized.');
@@ -168,19 +223,28 @@ class WebRtcService {
     final sdp = descMap['sdp']?.toString() ?? '';
     final type = descMap['type']?.toString() ?? '';
     await _peerConnection!.setRemoteDescription(RTCSessionDescription(sdp, type));
+    _hasRemoteDescription = true;
     await _flushIceCandidateQueue();
   }
 
   Future<void> addIceCandidateMap(Map<String, dynamic> candMap) async {
-    if (_peerConnection == null) return;
     final candidateStr = candMap['candidate']?.toString() ?? '';
-    final sdpMid = candMap['sdpMid']?.toString();
-    final sdpMLineIndex = (candMap['sdpMLineIndex'] as num?)?.toInt();
-    final candidate = RTCIceCandidate(candidateStr, sdpMid, sdpMLineIndex);
+    if (candidateStr.isEmpty) return;
 
-    final remoteDesc = await _peerConnection!.getRemoteDescription();
-    if (remoteDesc != null) {
-      await _peerConnection!.addCandidate(candidate);
+    if (_peerConnection == null) {
+      _preInitCandidateMaps.add(Map<String, dynamic>.from(candMap));
+      return;
+    }
+
+    final candidate = _candidateFromMap(candMap);
+    if (candidate == null) return;
+
+    if (_hasRemoteDescription) {
+      try {
+        await _peerConnection!.addCandidate(candidate);
+      } catch (e) {
+        debugPrint('⚠️ [WebRTC] Failed to add ICE candidate: $e');
+      }
     } else {
       _iceCandidateQueue.add(candidate);
     }
@@ -188,6 +252,16 @@ class WebRtcService {
 
   Future<void> _flushIceCandidateQueue() async {
     if (_peerConnection == null) return;
+    if (_preInitCandidateMaps.isNotEmpty) {
+      final earlyMaps = List<Map<String, dynamic>>.from(_preInitCandidateMaps);
+      _preInitCandidateMaps.clear();
+      for (final m in earlyMaps) {
+        final cand = _candidateFromMap(m);
+        if (cand != null) {
+          _iceCandidateQueue.add(cand);
+        }
+      }
+    }
     final pending = List<RTCIceCandidate>.from(_iceCandidateQueue);
     _iceCandidateQueue.clear();
     for (final c in pending) {
@@ -511,6 +585,8 @@ class WebRtcService {
     _dataChannel = null;
     await _peerConnection?.close();
     _peerConnection = null;
+    _hasRemoteDescription = false;
+    _preInitCandidateMaps.clear();
     _iceCandidateQueue.clear();
     connectionStateNotifier.value = TransferConnectionState.idle;
   }

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:mobile_app/core/config/api_config.dart';
 import 'package:mobile_app/core/network/api_service.dart';
+import 'package:mobile_app/services/webrtc_service.dart';
 
 void main() {
   group('ApiService Unit Tests (Mocked - No Live Dependency)', () {
@@ -254,6 +255,26 @@ void main() {
         screen: 'Home',
       );
       expect(reply, contains('9-digit Share ID'));
+    });
+
+    test('WebRtcService queues ICE candidates received before PeerConnection initialization', () async {
+      final rtc = WebRtcService();
+      expect(rtc.queuedCandidateCount, 0);
+
+      // Empty end-of-candidates entry should be safely ignored
+      await rtc.addIceCandidateMap({'candidate': '', 'sdpMid': '0', 'sdpMLineIndex': 0});
+      expect(rtc.queuedCandidateCount, 0);
+
+      // Valid candidate arriving before PeerConnection exists should be buffered (not dropped)
+      await rtc.addIceCandidateMap({
+        'candidate': 'candidate:1 1 UDP 2122252543 192.168.1.10 54321 typ host',
+        'sdpMid': '0',
+        'sdpMLineIndex': 0,
+      });
+      expect(rtc.queuedCandidateCount, 1);
+
+      await rtc.dispose();
+      expect(rtc.queuedCandidateCount, 0);
     });
   });
 }
