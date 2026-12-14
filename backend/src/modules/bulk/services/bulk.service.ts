@@ -50,7 +50,11 @@ export class BulkService {
   private static instance: BulkService;
   private isCheckingStale: boolean = false;
 
-  private constructor() {}
+  private readonly prismaClient: typeof prisma;
+
+  constructor(prismaClient: typeof prisma = prisma) {
+    this.prismaClient = prismaClient;
+  }
 
   public static getInstance(): BulkService {
     if (!BulkService.instance) {
@@ -66,7 +70,7 @@ export class BulkService {
     const maxRetries = 10;
     for (let i = 0; i < maxRetries; i++) {
       const numericCode = crypto.randomInt(100000000, 1000000000).toString();
-      const existing = await prisma.bulkSession.findFirst({
+      const existing = await this.prismaClient.bulkSession.findFirst({
         where: {
           bulkCode: numericCode,
           status: { in: [BulkSessionStatus.CREATING, BulkSessionStatus.ACTIVE] },
@@ -88,7 +92,7 @@ export class BulkService {
   }> {
     // Enforce tenant/session isolation: Close any previous active sessions for this host socket
     if (hostSocketId) {
-      await prisma.bulkSession.updateMany({
+      await this.prismaClient.bulkSession.updateMany({
         where: { hostSocketId, status: BulkSessionStatus.ACTIVE },
         data: { status: BulkSessionStatus.CLOSED, closedAt: new Date() },
       }).catch(() => null);
@@ -97,7 +101,7 @@ export class BulkService {
     const sessionId = `bulk_${crypto.randomBytes(12).toString('hex')}`;
     const bulkCode = await this.generateUniqueBulkCode();
 
-    const created = await prisma.bulkSession.create({
+    const created = await this.prismaClient.bulkSession.create({
       data: {
         sessionId,
         bulkCode,
@@ -136,7 +140,7 @@ export class BulkService {
    */
   public async getSessionByCode(codeOrId: string): Promise<IBulkSession | null> {
     const normalized = codeOrId.replace(/\s+/g, '').replace(/-/g, '').trim();
-    const sessionRecord = await prisma.bulkSession.findFirst({
+    const sessionRecord = await this.prismaClient.bulkSession.findFirst({
       where: {
         OR: [{ bulkCode: normalized }, { sessionId: normalized }],
         status: BulkSessionStatus.ACTIVE,
@@ -184,9 +188,24 @@ export class BulkService {
       throw new Error('Valid display name is required');
     }
 
+    // Deduplicate prior active entry from the same socket before inserting new join row
+    if (socketId) {
+      await this.prismaClient.bulkParticipant.updateMany({
+        where: {
+          sessionId: session.sessionId,
+          socketId,
+          status: BulkParticipantStatus.CONNECTED,
+        },
+        data: {
+          status: BulkParticipantStatus.LEFT,
+          lastSeenAt: new Date(),
+        },
+      }).catch(() => null);
+    }
+
     const participantId = `part_${crypto.randomBytes(8).toString('hex')}`;
 
-    const createdParticipant = await prisma.bulkParticipant.create({
+    const createdParticipant = await this.prismaClient.bulkParticipant.create({
       data: {
         participantId,
         sessionId: session.sessionId,
@@ -196,9 +215,16 @@ export class BulkService {
       },
     });
 
-    const updatedSessionRecord = await prisma.bulkSession.update({
+    const activeCount = await this.prismaClient.bulkParticipant.count({
+      where: {
+        sessionId: session.sessionId,
+        status: BulkParticipantStatus.CONNECTED,
+      },
+    });
+
+    const updatedSessionRecord = await this.prismaClient.bulkSession.update({
       where: { sessionId: session.sessionId },
-      data: { participantCount: { increment: 1 } },
+      data: { participantCount: activeCount },
     });
 
     const updatedSession = mapBulkSession(updatedSessionRecord);
@@ -209,10 +235,104 @@ export class BulkService {
   }
 
   /**
+   * Marks a participant as LEFT by participantId or socketId and syncs participantCount.
+   */
+  public async markParticipantLeft(params: {
+    sessionId: string;
+    participantId?: string;
+    socketId?: string;
+  }): Promise<IBulkParticipant | null> {
+    const { sessionId, participantId, socketId } = params;
+    if (!sessionId || (!participantId && !socketId)) return null;
+
+    const target = await this.prismaClient.bulkParticipant.findFirst({
+      where: {
+        sessionId,
+        status: BulkParticipantStatus.CONNECTED,
+        ...(participantId ? { participantId } : { socketId }),
+      },
+      orderBy: { joinedAt: 'desc' },
+    }).catch(() => null);
+
+    await this.prismaClient.bulkParticipant.updateMany({
+      where: {
+        sessionId,
+        status: BulkParticipantStatus.CONNECTED,
+        ...(participantId && socketId
+          ? { OR: [{ participantId }, { socketId }] }
+          : participantId
+          ? { participantId }
+          : { socketId }),
+      },
+      data: {
+        status: BulkParticipantStatus.LEFT,
+        lastSeenAt: new Date(),
+      },
+    }).catch(() => null);
+
+    const activeCount = await this.prismaClient.bulkParticipant.count({
+      where: {
+        sessionId,
+        status: BulkParticipantStatus.CONNECTED,
+      },
+    }).catch(() => 0);
+
+    await this.prismaClient.bulkSession.updateMany({
+      where: { sessionId },
+      data: { participantCount: activeCount },
+    }).catch(() => null);
+
+    return target ? mapBulkParticipant(target) : null;
+  }
+
+  /**
+   * Marks CONNECTED participants whose sockets are no longer in the active room (after brief join grace) as LEFT.
+   */
+  public async pruneDisconnectedParticipants(
+    sessionId: string,
+    activeRoomSocketIds: string[],
+    graceMs = 6000
+  ): Promise<number> {
+    const cutoff = new Date(Date.now() - graceMs);
+    const activeSet = new Set(activeRoomSocketIds);
+
+    const candidates = await this.prismaClient.bulkParticipant.findMany({
+      where: {
+        sessionId,
+        status: BulkParticipantStatus.CONNECTED,
+        lastSeenAt: { lt: cutoff },
+        socketId: { not: null },
+      },
+    }).catch(() => []);
+
+    const staleIds = candidates
+      .filter((p) => p.socketId && !activeSet.has(p.socketId))
+      .map((p) => p.id);
+
+    if (staleIds.length === 0) return 0;
+
+    await this.prismaClient.bulkParticipant.updateMany({
+      where: { id: { in: staleIds } },
+      data: { status: BulkParticipantStatus.LEFT, lastSeenAt: new Date() },
+    }).catch(() => null);
+
+    const activeCount = await this.prismaClient.bulkParticipant.count({
+      where: { sessionId, status: BulkParticipantStatus.CONNECTED },
+    }).catch(() => 0);
+
+    await this.prismaClient.bulkSession.updateMany({
+      where: { sessionId },
+      data: { participantCount: activeCount },
+    }).catch(() => null);
+
+    return staleIds.length;
+  }
+
+  /**
    * Retrieves all active/connected participants for a session.
    */
   public async getActiveParticipants(sessionId: string): Promise<IBulkParticipant[]> {
-    const records = await prisma.bulkParticipant.findMany({
+    const records = await this.prismaClient.bulkParticipant.findMany({
       where: {
         sessionId,
         status: BulkParticipantStatus.CONNECTED,
@@ -230,7 +350,7 @@ export class BulkService {
     status: 'CONNECTED' | 'DISCONNECTED' | 'LEFT',
     socketId?: string
   ): Promise<boolean> {
-    const updated = await prisma.bulkParticipant.updateMany({
+    const updated = await this.prismaClient.bulkParticipant.updateMany({
       where: { participantId },
       data: {
         status: status as BulkParticipantStatus,
@@ -245,12 +365,12 @@ export class BulkService {
    * Updates host heartbeat.
    */
   public async updateHeartbeat(sessionId: string, hostSocketId?: string): Promise<boolean> {
-    const session = await prisma.bulkSession.findFirst({
+    const session = await this.prismaClient.bulkSession.findFirst({
       where: { sessionId, status: BulkSessionStatus.ACTIVE },
     });
     if (!session) return false;
 
-    await prisma.bulkSession.update({
+    await this.prismaClient.bulkSession.update({
       where: { id: session.id },
       data: {
         lastHostHeartbeat: new Date(),
@@ -264,12 +384,12 @@ export class BulkService {
    * Closes a Bulk Session and cleans up.
    */
   public async closeSession(sessionId: string, reason = 'Host ended session'): Promise<IBulkSession | null> {
-    const session = await prisma.bulkSession.findFirst({
+    const session = await this.prismaClient.bulkSession.findFirst({
       where: { sessionId, status: { not: BulkSessionStatus.CLOSED } },
     });
     if (!session) return null;
 
-    const closedRecord = await prisma.bulkSession.update({
+    const closedRecord = await this.prismaClient.bulkSession.update({
       where: { id: session.id },
       data: {
         status: BulkSessionStatus.CLOSED,
@@ -277,7 +397,7 @@ export class BulkService {
       },
     });
 
-    await prisma.bulkParticipant.updateMany({
+    await this.prismaClient.bulkParticipant.updateMany({
       where: { sessionId },
       data: { status: BulkParticipantStatus.LEFT },
     });
@@ -299,7 +419,7 @@ export class BulkService {
       const timeoutMs = env.BULK_HOST_TIMEOUT || 15000;
       const cutoff = new Date(Date.now() - timeoutMs);
 
-      const staleSessions = await prisma.bulkSession.findMany({
+      const staleSessions = await this.prismaClient.bulkSession.findMany({
         where: {
           status: BulkSessionStatus.ACTIVE,
           lastHostHeartbeat: { lt: cutoff },

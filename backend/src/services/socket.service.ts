@@ -176,8 +176,16 @@ export class SocketService {
         const { bulkService } = await import('../modules/bulk/services/bulk.service');
         await bulkService.updateHeartbeat(data.sessionId, socket.id).catch(() => null);
 
-        // Sync active participants on heartbeat if needed
+        // Sync active participants on heartbeat after pruning stale sockets absent from room
         try {
+          const bulkRoom = `bulk:${data.sessionId}`;
+          const roomSocketSet = this.socketNamespace?.adapter.rooms.get(bulkRoom);
+          if (roomSocketSet) {
+            await bulkService
+              .pruneDisconnectedParticipants(data.sessionId, Array.from(roomSocketSet))
+              .catch(() => 0);
+          }
+
           const activeParticipants = await bulkService.getActiveParticipants(data.sessionId);
           const participantsList = activeParticipants.map((p) => ({
             socketId: p.socketId || '',
@@ -194,6 +202,32 @@ export class SocketService {
       // Handle student joining bulk room
       socket.on('bulk-student-join', async (data: { sessionId: string; displayName: string; participantId: string }) => {
         if (!data?.sessionId) return;
+        const { bulkService } = await import('../modules/bulk/services/bulk.service');
+
+        const previous = this.studentSessions.get(socket.id);
+        if (previous && (previous.sessionId !== data.sessionId || previous.participantId !== data.participantId)) {
+          await bulkService
+            .markParticipantLeft({
+              sessionId: previous.sessionId,
+              participantId: previous.participantId,
+              socketId: socket.id,
+            })
+            .catch(() => null);
+
+          if (previous.sessionId !== data.sessionId) {
+            socket.leave(`bulk:${previous.sessionId}`);
+            socket.leave(previous.sessionId);
+          }
+
+          socket.to(`bulk:${previous.sessionId}`).emit('bulk-student-left', {
+            socketId: socket.id,
+            participantId: previous.participantId,
+            displayName: previous.displayName,
+            sessionId: previous.sessionId,
+            timestamp: new Date().toISOString(),
+          });
+        }
+
         const bulkRoom = `bulk:${data.sessionId}`;
         socket.join(bulkRoom);
         socket.join(data.sessionId);
@@ -204,7 +238,6 @@ export class SocketService {
         });
 
         // Persist socketId & CONNECTED status in DB
-        const { bulkService } = await import('../modules/bulk/services/bulk.service');
         await bulkService.updateParticipantStatus(data.participantId, 'CONNECTED', socket.id).catch(() => null);
 
         logger.info(`👤 Bulk Student Joined Socket Room: ${data.displayName} (${socket.id}) -> ${bulkRoom}`);
@@ -214,6 +247,39 @@ export class SocketService {
           participantId: data.participantId,
           timestamp: new Date().toISOString(),
         });
+      });
+
+      // Handle explicit student leaving bulk room (SPA navigation / Leave button / unload)
+      socket.on('bulk-student-leave', async (data: { sessionId?: string; participantId?: string }) => {
+        const tracked = this.studentSessions.get(socket.id);
+        const sessionId = data?.sessionId || tracked?.sessionId;
+        if (!sessionId) return;
+
+        const participantId = data?.participantId || tracked?.participantId;
+        const displayName = tracked?.displayName;
+        if (tracked && (!data?.sessionId || tracked.sessionId === data.sessionId)) {
+          this.studentSessions.delete(socket.id);
+        }
+
+        const bulkRoom = `bulk:${sessionId}`;
+        socket.leave(bulkRoom);
+        socket.leave(sessionId);
+
+        const { bulkService } = await import('../modules/bulk/services/bulk.service');
+        const closed = await bulkService
+          .markParticipantLeft({ sessionId, participantId, socketId: socket.id })
+          .catch(() => null);
+
+        logger.info(`👋 Bulk Student Left Socket Room: ${displayName || closed?.displayName || socket.id} <- ${bulkRoom}`);
+        if (this.socketNamespace) {
+          this.socketNamespace.to(bulkRoom).emit('bulk-student-left', {
+            socketId: socket.id,
+            participantId: participantId || closed?.participantId,
+            displayName: displayName || closed?.displayName,
+            sessionId,
+            timestamp: new Date().toISOString(),
+          });
+        }
       });
 
       // Normal WebRTC P2P Signaling
@@ -424,7 +490,13 @@ export class SocketService {
           this.studentSessions.delete(socket.id);
           const bulkRoom = `bulk:${studentInfo.sessionId}`;
           const { bulkService } = await import('../modules/bulk/services/bulk.service');
-          await bulkService.updateParticipantStatus(studentInfo.participantId, 'LEFT').catch(() => null);
+          await bulkService
+            .markParticipantLeft({
+              sessionId: studentInfo.sessionId,
+              participantId: studentInfo.participantId,
+              socketId: socket.id,
+            })
+            .catch(() => null);
 
           if (this.socketNamespace) {
             this.socketNamespace.to(bulkRoom).emit('bulk-student-left', {
