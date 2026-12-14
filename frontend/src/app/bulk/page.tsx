@@ -53,7 +53,11 @@ function BulkPageContent() {
   const [userName, setUserName] = useState<string>('');
   const [bulkCodeInput, setBulkCodeInput] = useState<string>(codeFromUrl);
   const [userError, setUserError] = useState<string>('');
-  const [joinedSession, setJoinedSession] = useState<{ sessionId: string; bulkCode: string } | null>(null);
+  const [joinedSession, setJoinedSession] = useState<{
+    sessionId: string;
+    bulkCode: string;
+    participantId?: string;
+  } | null>(null);
   const [isCodeActive, setIsCodeActive] = useState<boolean | null>(null);
   const [isCheckingCode, setIsCheckingCode] = useState<boolean>(false);
 
@@ -86,6 +90,7 @@ function BulkPageContent() {
   const hostPeersRef = useRef<Map<string, WebRTCPeerManager>>(new Map());
   const peerIceQueueRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const pendingBlobSavesRef = useRef<Map<string, Promise<void>>>(new Map());
+  const endedByHostRef = useRef<boolean>(false);
 
   const triggerDuplicateWarning = (duplicateNames: string[]) => {
     const names = duplicateNames.map((n) => `'${n}'`).join(', ');
@@ -212,22 +217,15 @@ function BulkPageContent() {
       socket.emit('bulk-host-heartbeat', { sessionId: hostSession.sessionId });
     }, 5000);
 
-    // Sync active participants from server on register/heartbeat
+    // Sync active participants from server on register/heartbeat (authoritative replacement)
     socket.on('bulk-participants-sync', (data: { participants: UserInfo[] }) => {
       if (Array.isArray(data?.participants)) {
-        setConnectedUsers((prev) => {
-          // Merge server list with existing prev list, preserving any extra details
-          const map = new Map<string, UserInfo>();
-          for (const u of prev) {
-            const key = u.participantId || u.socketId || u.displayName.trim().toLowerCase();
-            map.set(key, u);
-          }
-          for (const u of data.participants) {
-            const key = u.participantId || u.socketId || u.displayName.trim().toLowerCase();
-            map.set(key, u);
-          }
-          return Array.from(map.values());
-        });
+        const map = new Map<string, UserInfo>();
+        for (const u of data.participants) {
+          const key = u.participantId || u.socketId || u.displayName.trim().toLowerCase();
+          map.set(key, u);
+        }
+        setConnectedUsers(Array.from(map.values()));
       }
     });
 
@@ -491,13 +489,39 @@ function BulkPageContent() {
     };
   }, [hostSession]);
 
-  // User Session Listener
+  // User Session Listener & Unmount / Route-Leave Cleanup
   useEffect(() => {
     if (!joinedSession) return;
 
+    endedByHostRef.current = false;
     const socket = socketClient.getSocket();
 
+    const emitLeaveIfNeeded = () => {
+      if (endedByHostRef.current) return;
+      endedByHostRef.current = true;
+      socket.emit('bulk-student-leave', {
+        sessionId: joinedSession.sessionId,
+        participantId: joinedSession.participantId,
+      });
+      if (rtcManagerRef.current) {
+        rtcManagerRef.current.close();
+        rtcManagerRef.current = null;
+      }
+    };
+
+    const handlePageHide = () => {
+      emitLeaveIfNeeded();
+    };
+
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+
     socket.on('bulk-session-ended', (data: { message?: string }) => {
+      endedByHostRef.current = true;
+      if (rtcManagerRef.current) {
+        rtcManagerRef.current.close();
+        rtcManagerRef.current = null;
+      }
       setSessionEndedMessage(data.message || 'The host has closed the session or lost connection.');
       setJoinedSession(null);
       setActiveRole('select');
@@ -528,9 +552,12 @@ function BulkPageContent() {
     });
 
     return () => {
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
       socket.off('bulk-session-ended');
       socket.off('bulk-webrtc-answer');
       socket.off('bulk-webrtc-ice-candidate');
+      emitLeaveIfNeeded();
     };
   }, [joinedSession]);
 
@@ -589,7 +616,11 @@ function BulkPageContent() {
       });
 
       const data = res.data.data;
-      setJoinedSession({ sessionId: data.sessionId, bulkCode: data.bulkCode });
+      setJoinedSession({
+        sessionId: data.sessionId,
+        bulkCode: data.bulkCode,
+        participantId: data.participantId,
+      });
       setSubmittedUserFiles([]);
 
       socket.emit('bulk-student-join', {
@@ -603,6 +634,20 @@ function BulkPageContent() {
       const message = axios.isAxiosError(err) ? err.response?.data?.error?.message : 'Failed to join session';
       setUserError(message || 'Failed to join bulk session.');
     }
+  };
+
+  // User Action: Explicitly Leave Joined Bulk Session
+  const handleLeaveJoinedSession = () => {
+    if (!joinedSession) return;
+    if (rtcManagerRef.current) {
+      rtcManagerRef.current.close();
+      rtcManagerRef.current = null;
+    }
+    setJoinedSession(null);
+    setSelectedUserFiles([]);
+    setUploadProgressMap({});
+    setUserUploadStatus('');
+    setActiveRole('select');
   };
 
   // User Action: Upload Files to Host via WebRTC
@@ -730,6 +775,7 @@ function BulkPageContent() {
         sessionId: joinedSession.sessionId,
         offer,
         studentName: userName.trim(),
+        participantId: joinedSession.participantId,
       });
     } catch (err) {
       clearTimeoutTimer();
@@ -1167,14 +1213,25 @@ function BulkPageContent() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 max-w-6xl mx-auto items-start">
           {/* Left Column (Upload Model): col-span-7 */}
           <div className="lg:col-span-7 bg-white rounded-3xl p-6 sm:p-7 border border-slate-200 shadow-md space-y-6">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-200">
+            <div className="flex items-center justify-between gap-3 pb-4 border-b border-slate-200">
               <div>
                 <span className="text-xs font-bold text-purple-600 uppercase tracking-wider">User Upload Mode</span>
                 <h2 className="text-xl font-extrabold text-slate-900">{userName}</h2>
               </div>
-              <div className="text-right">
-                <span className="text-xs text-slate-400">Connected to Bulk Code</span>
-                <p className="text-sm font-mono font-bold text-purple-600">{joinedSession.bulkCode}</p>
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <span className="text-xs text-slate-400">Connected to Bulk Code</span>
+                  <p className="text-sm font-mono font-bold text-purple-600">{joinedSession.bulkCode}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLeaveJoinedSession}
+                  className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold py-1.5 px-3 rounded-xl text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                  title="Leave Bulk Session"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Leave</span>
+                </button>
               </div>
             </div>
 
