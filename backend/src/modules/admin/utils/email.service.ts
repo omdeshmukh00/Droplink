@@ -27,7 +27,7 @@ export class SmtpEmailService {
     const cleanUser = this.stripWrappingQuotes(smtpUser);
     const rawFrom = this.stripWrappingQuotes(rawFromOverride ?? env.SMTP_FROM);
     if (!rawFrom) {
-      return { name: 'DropLink Admin', address: cleanUser };
+      return { name: 'DropLink Admin', address: cleanUser || 'noreply@droplink.app' };
     }
 
     const angleMatch = rawFrom.match(/^([^<>]*?)\s*<([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)>$/);
@@ -41,7 +41,7 @@ export class SmtpEmailService {
       return { name: 'DropLink Admin', address: rawFrom };
     }
 
-    return { name: 'DropLink Admin', address: cleanUser };
+    return { name: 'DropLink Admin', address: cleanUser || 'noreply@droplink.app' };
   }
 
   private createTransporter(): { transporter: Transporter; user: string } | null {
@@ -59,15 +59,156 @@ export class SmtpEmailService {
         user,
         pass,
       },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
     });
     return { transporter, user };
   }
 
   public isConfigured(): boolean {
-    return Boolean(
-      this.stripWrappingQuotes(env.SMTP_USER) &&
-        this.stripWrappingQuotes(env.SMTP_PASS)
+    const hasHttpsRelay = Boolean(
+      this.stripWrappingQuotes(env.EMAIL_WEBHOOK_URL) ||
+        this.stripWrappingQuotes(env.BREVO_API_KEY) ||
+        this.stripWrappingQuotes(env.RESEND_API_KEY)
     );
+    const hasSmtp = Boolean(
+      this.stripWrappingQuotes(env.SMTP_USER) && this.stripWrappingQuotes(env.SMTP_PASS)
+    );
+    return hasHttpsRelay || hasSmtp;
+  }
+
+  public async dispatchEmail(params: {
+    toEmail: string;
+    subject: string;
+    html: string;
+    logTag: string;
+  }): Promise<SendMailResult> {
+    const fromObj = this.resolveFromAddress(this.stripWrappingQuotes(env.SMTP_USER));
+
+    // 1. Optional Google Apps Script / Custom HTTPS Webhook (Port 443 - Render Free compatible)
+    const webhookUrl = this.stripWrappingQuotes(env.EMAIL_WEBHOOK_URL);
+    if (webhookUrl) {
+      try {
+        const res = await fetch(webhookUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            secret: this.stripWrappingQuotes(env.EMAIL_WEBHOOK_SECRET) || undefined,
+            to: params.toEmail,
+            subject: params.subject,
+            html: params.html,
+            fromName: fromObj.name,
+            fromEmail: fromObj.address,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`HTTP ${res.status}: ${text.slice(0, 180)}`);
+        }
+        logger.info(`📧 [Webhook] ${params.logTag} -> ${params.toEmail}`);
+        return { sent: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Webhook failed';
+        logger.error(`❌ [Webhook] ${params.logTag} failed:`, msg);
+        return { sent: false, errorMessage: `Email webhook failed: ${msg}` };
+      }
+    }
+
+    // 2. Brevo HTTPS API (Port 443 - allows verified Gmail sender without custom domain)
+    const brevoKey = this.stripWrappingQuotes(env.BREVO_API_KEY);
+    if (brevoKey) {
+      try {
+        const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+          method: 'POST',
+          headers: {
+            'api-key': brevoKey,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({
+            sender: { name: fromObj.name, email: fromObj.address },
+            to: [{ email: params.toEmail }],
+            subject: params.subject,
+            htmlContent: params.html,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Brevo HTTP ${res.status}: ${text.slice(0, 180)}`);
+        }
+        logger.info(`📧 [Brevo] ${params.logTag} -> ${params.toEmail}`);
+        return { sent: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Brevo delivery failed';
+        logger.error(`❌ [Brevo] ${params.logTag} failed:`, msg);
+        return { sent: false, errorMessage: `Failed via Brevo HTTPS API: ${msg}` };
+      }
+    }
+
+    // 3. Resend HTTPS API (Port 443)
+    const resendKey = this.stripWrappingQuotes(env.RESEND_API_KEY);
+    if (resendKey) {
+      try {
+        const res = await fetch('https://api.resend.com/emails', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${resendKey}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            from: `${fromObj.name} <${fromObj.address}>`,
+            to: [params.toEmail],
+            subject: params.subject,
+            html: params.html,
+          }),
+          signal: AbortSignal.timeout(12000),
+        });
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Resend HTTP ${res.status}: ${text.slice(0, 180)}`);
+        }
+        logger.info(`📧 [Resend] ${params.logTag} -> ${params.toEmail}`);
+        return { sent: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Resend delivery failed';
+        logger.error(`❌ [Resend] ${params.logTag} failed:`, msg);
+        return { sent: false, errorMessage: `Failed via Resend HTTPS API: ${msg}` };
+      }
+    }
+
+    // 4. Gmail SMTP fallback (Works locally or on Render Paid tiers; blocked on Render Free Tier)
+    const created = this.createTransporter();
+    if (!created) {
+      return {
+        sent: false,
+        errorMessage:
+          'Email transport is not configured (set EMAIL_WEBHOOK_URL, BREVO_API_KEY, RESEND_API_KEY, or SMTP credentials).',
+      };
+    }
+
+    try {
+      await created.transporter.sendMail({
+        from: fromObj,
+        to: params.toEmail,
+        subject: params.subject,
+        html: params.html,
+      });
+      logger.info(`📧 [SMTP] ${params.logTag} -> ${params.toEmail}`);
+      return { sent: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
+      logger.error(`❌ [SMTP] ${params.logTag} failed for ${params.toEmail}:`, msg);
+      const isTimeout = /timeout|ETIMEDOUT|ECONNREFUSED/i.test(msg);
+      return {
+        sent: false,
+        errorMessage: isTimeout
+          ? `Gmail SMTP ${msg}. Note: Render Free Tier blocks outbound SMTP ports 465/587 — set BREVO_API_KEY, RESEND_API_KEY, or EMAIL_WEBHOOK_URL (HTTPS port 443) in Render Env.`
+          : `Failed to send email via Gmail SMTP: ${msg}`,
+      };
+    }
   }
 
   public async sendOtpEmail(
@@ -75,15 +216,6 @@ export class SmtpEmailService {
     otp: string,
     purpose: 'LOGIN' | 'RESET_PASSWORD'
   ): Promise<SendMailResult> {
-    const created = this.createTransporter();
-    if (!created) {
-      return {
-        sent: false,
-        errorMessage: 'Gmail SMTP credentials (SMTP_USER / SMTP_PASS) are not configured on the server.',
-      };
-    }
-
-    const fromAddress = this.resolveFromAddress(created.user);
     const subject =
       purpose === 'RESET_PASSWORD'
         ? 'DropLink Admin - Password Reset OTP'
@@ -108,23 +240,12 @@ export class SmtpEmailService {
       </div>
     `;
 
-    try {
-      await created.transporter.sendMail({
-        from: fromAddress,
-        to: toEmail,
-        subject,
-        html,
-      });
-      logger.info(`📧 [SMTP] Sent ${purpose} OTP email to ${toEmail}`);
-      return { sent: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
-      logger.error(`❌ [SMTP] Failed sending ${purpose} email to ${toEmail}:`, msg);
-      return {
-        sent: false,
-        errorMessage: `Failed to send email via Gmail SMTP: ${msg}`,
-      };
-    }
+    return this.dispatchEmail({
+      toEmail,
+      subject,
+      html,
+      logTag: `${purpose} OTP`,
+    });
   }
 
   public async sendAdminInviteEmail(params: {
@@ -133,15 +254,6 @@ export class SmtpEmailService {
     invitedBy: string;
     acceptUrl: string;
   }): Promise<SendMailResult> {
-    const created = this.createTransporter();
-    if (!created) {
-      return {
-        sent: false,
-        errorMessage: 'Gmail SMTP credentials (SMTP_USER / SMTP_PASS) are not configured on the server.',
-      };
-    }
-
-    const fromAddress = this.resolveFromAddress(created.user);
     const subject = `You're invited as ${params.role} on DropLink Admin`;
 
     const html = `
@@ -167,23 +279,12 @@ export class SmtpEmailService {
       </div>
     `;
 
-    try {
-      await created.transporter.sendMail({
-        from: fromAddress,
-        to: params.toEmail,
-        subject,
-        html,
-      });
-      logger.info(`📧 [SMTP] Sent Admin Invite (${params.role}) to ${params.toEmail}`);
-      return { sent: true };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'SMTP delivery failed';
-      logger.error(`❌ [SMTP] Failed sending invite email to ${params.toEmail}:`, msg);
-      return {
-        sent: false,
-        errorMessage: `Failed to send invite email via Gmail SMTP: ${msg}`,
-      };
-    }
+    return this.dispatchEmail({
+      toEmail: params.toEmail,
+      subject,
+      html,
+      logTag: `Admin Invite (${params.role})`,
+    });
   }
 }
 

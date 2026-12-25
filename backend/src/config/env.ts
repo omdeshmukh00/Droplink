@@ -69,6 +69,12 @@ const envSchema = z
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
     SMTP_FROM: z.string().optional(),
+
+    // HTTPS Email Relays (Recommended on Render Free Tier where outbound SMTP ports 25/465/587 are blocked)
+    EMAIL_WEBHOOK_URL: z.string().optional(),
+    EMAIL_WEBHOOK_SECRET: z.string().optional(),
+    BREVO_API_KEY: z.string().optional(),
+    RESEND_API_KEY: z.string().optional(),
   })
   .refine(
     (data) => {
