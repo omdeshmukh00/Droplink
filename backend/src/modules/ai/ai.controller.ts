@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { HttpStatusCodes } from '../../constants/httpStatusCodes';
 import { logger } from '../../utils/logger';
+import { systemService } from '../system/system.service';
 import {
   aiService,
   AiConfigurationError,
@@ -33,9 +34,11 @@ const chatRequestSchema = z.object({
 
 export class AiController {
   public getStatus = async (_req: Request, res: Response): Promise<Response> => {
+    const sysStatus = await systemService.getPublicStatus();
     return res.status(HttpStatusCodes.OK).json({
       success: true,
       data: {
+        enabled: sysStatus.aiEnabled,
         configured: aiService.isConfigured(),
         model: aiService.getPrimaryModel(),
       },
@@ -52,13 +55,26 @@ export class AiController {
       });
     }
 
+    const sysStatus = await systemService.getPublicStatus();
+    if (!sysStatus.aiEnabled) {
+      return res.status(HttpStatusCodes.FORBIDDEN).json({
+        success: false,
+        code: 'AI_DISABLED',
+        message: 'DropLink AI is currently disabled by administrator.',
+      });
+    }
+
+    const platform = parsed.data.context?.platform;
+
     try {
       const result = await aiService.chat(parsed.data);
+      await systemService.recordAiUsage({ success: true, platform }).catch(() => null);
       return res.status(HttpStatusCodes.OK).json({
         success: true,
         data: result,
       });
     } catch (error) {
+      await systemService.recordAiUsage({ success: false, platform }).catch(() => null);
       if (error instanceof AiConfigurationError) {
         return res.status(HttpStatusCodes.SERVICE_UNAVAILABLE).json({
           success: false,

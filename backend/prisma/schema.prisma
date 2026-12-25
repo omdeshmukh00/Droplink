@@ -131,3 +131,120 @@ model BulkParticipant {
   @@index([sessionId])
   @@map("bulk_participants")
 }
+
+// ------------------------------------------------------
+// Admin, Security, & System Control Models
+// ------------------------------------------------------
+
+enum AdminRole {
+  MAIN_ADMIN
+  ADMIN
+  MANAGER
+  VIEWER
+}
+
+enum AdminStatus {
+  ACTIVE
+  INVITED
+  SUSPENDED
+  BANNED
+}
+
+enum AdminInviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum AdminOtpPurpose {
+  LOGIN
+  RESET_PASSWORD
+}
+
+model AdminUser {
+  id           String      @id @default(cuid())
+  email        String      @unique
+  passwordHash String      @map("password_hash")
+  role         AdminRole   @default(VIEWER)
+  isMainAdmin  Boolean     @default(false) @map("is_main_admin")
+  status       AdminStatus @default(ACTIVE)
+  totpSecret   String?     @map("totp_secret")
+  totpVerified Boolean     @default(false) @map("totp_verified")
+  invitedBy    String?     @map("invited_by")
+  lastLoginAt  DateTime?   @map("last_login_at")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  updatedAt    DateTime    @updatedAt @map("updated_at")
+
+  @@index([role])
+  @@index([status])
+  @@map("admin_users")
+}
+
+model AdminInvite {
+  id         String            @id @default(cuid())
+  token      String            @unique
+  email      String
+  role       AdminRole         @default(VIEWER)
+  invitedBy  String            @map("invited_by")
+  status     AdminInviteStatus @default(PENDING)
+  expiresAt  DateTime          @map("expires_at")
+  acceptedAt DateTime?         @map("accepted_at")
+  createdAt  DateTime          @default(now()) @map("created_at")
+  updatedAt  DateTime          @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([status])
+  @@map("admin_invites")
+}
+
+model AdminOtp {
+  id         String          @id @default(cuid())
+  email      String
+  purpose    AdminOtpPurpose
+  codeHash   String          @map("code_hash")
+  expiresAt  DateTime        @map("expires_at")
+  consumedAt DateTime?       @map("consumed_at")
+  createdAt  DateTime        @default(now()) @map("created_at")
+
+  @@index([email, purpose])
+  @@map("admin_otps")
+}
+
+model AdminAuditLog {
+  id         String   @id @default(cuid())
+  adminEmail String   @map("admin_email")
+  action     String
+  method     String?
+  status     String   @default("SUCCESS")
+  ipAddress  String?  @map("ip_address")
+  userAgent  String?  @map("user_agent")
+  details    Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([adminEmail])
+  @@index([createdAt])
+  @@map("admin_audit_logs")
+}
+
+model SystemSetting {
+  id                 String    @id @default(cuid())
+  key                String    @unique
+  aiEnabled          Boolean   @default(true) @map("ai_enabled")
+  maintenanceAll     Boolean   @default(false) @map("maintenance_all")
+  disableSend        Boolean   @default(false) @map("disable_send")
+  disableReceive     Boolean   @default(false) @map("disable_receive")
+  disableBulk        Boolean   @default(false) @map("disable_bulk")
+  maintenanceMessage String?   @map("maintenance_message")
+  aiTotalRequests    Int       @default(0) @map("ai_total_requests")
+  aiSuccessCount     Int       @default(0) @map("ai_success_count")
+  aiErrorCount       Int       @default(0) @map("ai_error_count")
+  aiWebRequests      Int       @default(0) @map("ai_web_requests")
+  aiAndroidRequests  Int       @default(0) @map("ai_android_requests")
+  lastAiUsedAt       DateTime? @map("last_ai_used_at")
+  updatedBy          String?   @map("updated_by")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  @@map("system_settings")
+}

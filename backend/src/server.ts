@@ -8,6 +8,7 @@ import { initCronJobs } from './cron';
 import { socketService } from './services/socket.service';
 import { cronService } from './services/cron.service';
 import { cleanupSchedulerService } from './modules/cleanup/services/cleanupScheduler.service';
+import { adminService } from './modules/admin/admin.service';
 import { logger } from './utils/logger';
 
 async function bootstrap() {
@@ -16,6 +17,9 @@ async function bootstrap() {
   // 1. Connect to PostgreSQL (Prisma) and MongoDB Atlas
   await connectPrisma();
   await databaseService.connect();
+
+  // 1b. Seed main admin (heavydriver2030@gmail.com) into admin_users (Mongo + Supabase)
+  await adminService.ensureMainAdminSeeded();
 
   // 2. Create HTTP Server
   const server = http.createServer(app);

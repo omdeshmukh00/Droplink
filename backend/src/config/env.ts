@@ -54,6 +54,21 @@ const envSchema = z
     // Gemini AI Assistant Configuration
     GOOGLE_GENERATIVE_AI: z.string().optional(),
     GOOGLE_GENERATIVE_AI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+
+    // Admin Auth (JWT + Main Admin Seed)
+    APP_SECRET: z.string().optional(),
+    JWT_SECRET: z.string().optional(),
+    JWT_EXPIRES_IN: z.string().default('7d'),
+    MAIN_ADMIN_EMAIL: z.string().email().default('heavydriver2030@gmail.com'),
+    MAIN_ADMIN_TEMP_PASSWORD: z.string().default('12345678'),
+
+    // Gmail SMTP Configuration
+    SMTP_HOST: z.string().default('smtp.gmail.com'),
+    SMTP_PORT: z.coerce.number().int().positive().default(465),
+    SMTP_SECURE: z.coerce.boolean().default(true),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
+    SMTP_FROM: z.string().optional(),
   })
   .refine(
     (data) => {

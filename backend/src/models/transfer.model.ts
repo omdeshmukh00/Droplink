@@ -14,41 +14,46 @@ export interface IZipFile {
   size: number;
 }
 
-export type TransferStatus = 'ready' | 'downloaded' | 'expired' | 'deleted';
+export type TransferStatus =
+  | 'UPLOADING'
+  | 'READY'
+  | 'DOWNLOADING'
+  | 'COMPLETED'
+  | 'EXPIRED'
+  | 'DELETED'
+  | 'FAILED'
+  | 'ready'
+  | 'downloaded'
+  | 'expired'
+  | 'deleted';
 
 export interface ITransfer extends Document {
   token: string;
   shareId: string;
-  files: ITransferFile[];
-  totalSize: number;
+  senderId?: string | null;
+  driveFileId: string;
+  originalName: string;
+  storedName: string;
+  mimeType: string;
+  size: number;
   status: TransferStatus;
-  expiresAt: Date;
   downloadCount: number;
   maxDownloads: number;
+  receiverLimitEnabled: boolean;
+  receiverLimit?: number | null;
+  expiresAt: Date;
+  createdBy?: string | null;
+  lastAccessedAt?: Date | null;
+  downloadStartedAt?: Date | null;
+  downloadCompletedAt?: Date | null;
+  transferType: 'single' | 'zip';
+  driveMetadata: Record<string, unknown>;
+  files?: ITransferFile[];
+  totalSize?: number;
   zipFile?: IZipFile;
   createdAt: Date;
   updatedAt: Date;
 }
-
-const TransferFileSchema = new Schema<ITransferFile>(
-  {
-    originalName: { type: String, required: true },
-    filename: { type: String, required: true },
-    path: { type: String, required: true },
-    size: { type: Number, required: true },
-    mimeType: { type: String, required: true },
-  },
-  { _id: false }
-);
-
-const ZipFileSchema = new Schema<IZipFile>(
-  {
-    filename: { type: String, required: true },
-    path: { type: String, required: true },
-    size: { type: Number, required: true },
-  },
-  { _id: false }
-);
 
 const TransferSchema = new Schema<ITransfer>(
   {
@@ -64,26 +69,51 @@ const TransferSchema = new Schema<ITransfer>(
       unique: true,
       index: true,
     },
-    files: {
-      type: [TransferFileSchema],
-      required: true,
-      default: [],
+    senderId: {
+      type: String,
+      default: null,
+      index: true,
     },
-    totalSize: {
+    driveFileId: {
+      type: String,
+      required: true,
+      default: 'p2p_direct',
+    },
+    originalName: {
+      type: String,
+      required: true,
+    },
+    storedName: {
+      type: String,
+      required: true,
+    },
+    mimeType: {
+      type: String,
+      required: true,
+      default: 'application/octet-stream',
+    },
+    size: {
       type: Number,
       required: true,
       default: 0,
     },
     status: {
       type: String,
-      enum: ['ready', 'downloaded', 'expired', 'deleted'],
-      default: 'ready',
+      enum: [
+        'UPLOADING',
+        'READY',
+        'DOWNLOADING',
+        'COMPLETED',
+        'EXPIRED',
+        'DELETED',
+        'FAILED',
+        'ready',
+        'downloaded',
+        'expired',
+        'deleted',
+      ],
+      default: 'UPLOADING',
       index: true,
-    },
-    expiresAt: {
-      type: Date,
-      required: true,
-      index: { expires: 0 },
     },
     downloadCount: {
       type: Number,
@@ -95,14 +125,51 @@ const TransferSchema = new Schema<ITransfer>(
       required: true,
       default: 1,
     },
-    zipFile: {
-      type: ZipFileSchema,
-      required: false,
+    receiverLimitEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    receiverLimit: {
+      type: Number,
+      default: null,
+    },
+    expiresAt: {
+      type: Date,
+      required: true,
+      index: true,
+    },
+    createdBy: {
+      type: String,
+      default: null,
+    },
+    lastAccessedAt: {
+      type: Date,
+      default: null,
+    },
+    downloadStartedAt: {
+      type: Date,
+      default: null,
+    },
+    downloadCompletedAt: {
+      type: Date,
+      default: null,
+    },
+    transferType: {
+      type: String,
+      enum: ['single', 'zip'],
+      default: 'single',
+    },
+    driveMetadata: {
+      type: Schema.Types.Mixed,
+      default: {},
     },
   },
   {
+    collection: 'transfers',
     timestamps: true,
   }
 );
 
-export const TransferModel = mongoose.model<ITransfer>('Transfer', TransferSchema);
+export const TransferModel: mongoose.Model<ITransfer> =
+  (mongoose.models.Transfer as mongoose.Model<ITransfer>) ||
+  mongoose.model<ITransfer>('Transfer', TransferSchema);

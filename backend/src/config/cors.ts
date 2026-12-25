@@ -9,6 +9,7 @@ const cleanUrl = (url?: string): string => {
 const configuredOrigins: string[] = [
   cleanUrl(env.CLIENT_URL),
   cleanUrl(env.CLIENT_NETWORK_URL),
+  'https://droplink-indol.vercel.app',
   'http://localhost:3000',
   'http://127.0.0.1:3000',
   'http://localhost:3001',
@@ -37,7 +38,7 @@ export const corsOptions: CorsOptions = {
     return callback(null, false);
   },
   credentials: true,
-  methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
 };
 

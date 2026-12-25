@@ -7,6 +7,8 @@ import { cleanupRoutes } from '../modules/cleanup/cleanup.routes';
 import { bulkRoutes } from '../modules/bulk/bulk.routes';
 import { webRtcRoutes } from '../modules/webrtc/webrtc.routes';
 import { aiRoutes } from '../modules/ai/ai.routes';
+import { systemRoutes } from '../modules/system/system.routes';
+import { adminRoutes } from '../modules/admin/admin.routes';
 
 const router = Router();
 
@@ -22,5 +24,7 @@ router.use('/cleanup', cleanupRoutes);
 router.use('/bulk', bulkRoutes);
 router.use('/webrtc', webRtcRoutes);
 router.use('/ai', aiRoutes);
+router.use('/system', systemRoutes);
+router.use('/admin', adminRoutes);
 
 export const v1Routes = router;

@@ -2,6 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { transferController } from '../transfer/transfer.controller';
 import { env } from '../../config/env';
+import { requireModeEnabled } from '../../middleware/maintenance.middleware';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -13,6 +14,6 @@ const upload = multer({
 
 const router = Router();
 
-router.post('/', upload.array('files', env.MAX_FILES), transferController.create);
+router.post('/', requireModeEnabled('send'), upload.array('files', env.MAX_FILES), transferController.create);
 
 export const uploadRoutes = router;

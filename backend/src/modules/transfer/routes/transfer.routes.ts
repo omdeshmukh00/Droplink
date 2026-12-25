@@ -4,6 +4,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { transferController } from '../controllers/transfer.controller';
 import { env } from '../../../config/env';
+import { requireModeEnabled } from '../../../middleware/maintenance.middleware';
 
 const uploadDir = path.resolve(process.cwd(), 'temp', 'uploads');
 if (!fs.existsSync(uploadDir)) {
@@ -33,20 +34,20 @@ const upload = multer({
 
 const router = Router();
 
-// POST /api/v1/transfers/initiate-p2p - Initiate P2P WebRTC transfer metadata in PostgreSQL
-router.post('/initiate-p2p', transferController.initiateP2P);
+// POST /api/v1/transfers/initiate-p2p - Initiate P2P WebRTC transfer metadata
+router.post('/initiate-p2p', requireModeEnabled('send'), transferController.initiateP2P);
 
 // POST /api/v1/transfers - Create transfer & upload files
-router.post('/', upload.array('files', env.MAX_FILES), transferController.create);
+router.post('/', requireModeEnabled('send'), upload.array('files', env.MAX_FILES), transferController.create);
 
 // GET /api/v1/transfers/verify/:shareId - Verify if Share ID is valid
-router.get('/verify/:shareId', transferController.verifyShareId);
+router.get('/verify/:shareId', requireModeEnabled('receive'), transferController.verifyShareId);
 
 // GET /api/v1/transfers/share/:shareId - Lookup metadata by Share ID
-router.get('/share/:shareId', transferController.getByShareId);
+router.get('/share/:shareId', requireModeEnabled('receive'), transferController.getByShareId);
 
 // GET /api/v1/transfers/:token/download - Stream file download
-router.get('/:token/download', transferController.download);
+router.get('/:token/download', requireModeEnabled('receive'), transferController.download);
 
 // GET /api/v1/transfers/:token/status - Get transfer status
 router.get('/:token/status', transferController.getStatus);
