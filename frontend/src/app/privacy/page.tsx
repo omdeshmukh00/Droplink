@@ -2,46 +2,48 @@ import React from 'react';
 import { Container } from '@/components/Container';
 import {
   ShieldCheck,
-  HardDrive,
-  Trash2,
+  Wifi,
+  ServerOff,
   UserX,
   EyeOff,
   Lock,
-  Upload,
-  Download,
+  Share2,
+  Radio,
+  ArrowLeftRight,
+  ZapOff,
 } from 'lucide-react';
 
 export default function PrivacyPage() {
   const pillars = [
     {
-      icon: <HardDrive className="w-5 h-5 text-blue-600" />,
+      icon: <Wifi className="w-5 h-5 text-blue-600" />,
       bg: 'bg-blue-100/70',
-      title: 'Temporary Storage',
-      desc: 'Files are temporarily stored on our secure servers only to enable fast transfers.',
+      title: 'Direct Peer-to-Peer',
+      desc: 'Files stream directly between sender and receiver over WebRTC DataChannels.',
     },
     {
-      icon: <Trash2 className="w-5 h-5 text-emerald-600" />,
+      icon: <ServerOff className="w-5 h-5 text-emerald-600" />,
       bg: 'bg-emerald-100/70',
-      title: 'Auto Deletion',
-      desc: 'Files are automatically deleted after the download is complete or when they expire.',
+      title: 'No Temporary Server',
+      desc: 'Your shared files never sit on a temporary backend server during P2P transfers.',
     },
     {
       icon: <UserX className="w-5 h-5 text-purple-600" />,
       bg: 'bg-purple-100/70',
       title: 'No Accounts',
-      desc: 'DropLink does not require sign-ups or logins. You stay anonymous always.',
+      desc: 'DropLink does not require sign-ups or logins. Stay anonymous across Web and Android.',
     },
     {
       icon: <EyeOff className="w-5 h-5 text-amber-600" />,
       bg: 'bg-amber-100/70',
-      title: 'No Data Collection',
-      desc: 'We do not collect, store, or share any personal information about you.',
+      title: 'No Data Harvesting',
+      desc: 'We never inspect, index, or sell your personal files or transfer contents.',
     },
     {
       icon: <Lock className="w-5 h-5 text-teal-600" />,
       bg: 'bg-teal-100/70',
-      title: 'Secure by Design',
-      desc: 'All transfers are protected with industry-standard security practices.',
+      title: 'DTLS Encrypted',
+      desc: 'Every WebRTC channel is encrypted end-to-end in transit using DTLS.',
     },
   ];
 
@@ -56,8 +58,8 @@ export default function PrivacyPage() {
           Your Privacy Matters
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 font-medium leading-relaxed">
-          DropLink is built with a privacy-first philosophy.<br />
-          We collect nothing. We store only what&apos;s necessary, and for the shortest time possible.
+          DropLink runs directly on peer-to-peer WebRTC DataChannels.<br />
+          No temporary file servers hold your transfers—only lightweight signaling coordinates the link.
         </p>
       </div>
 
@@ -77,13 +79,13 @@ export default function PrivacyPage() {
         ))}
       </div>
 
-      {/* 3. Section 2: "How We Handle Your Files" Card with #FCFBFE Background */}
+      {/* 3. Section 2: "How Direct WebRTC Transfer Works" Card */}
       <div className="bg-[#FCFBFE] rounded-2xl sm:rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs relative">
         {/* Center Header with Horizontal Divider Line */}
         <div className="relative flex items-center justify-center mb-8 sm:mb-10">
           <div className="w-full border-t border-slate-200/80" />
           <span className="bg-[#FCFBFE] px-4 text-sm font-bold text-slate-900 absolute">
-            How We Handle Your Files
+            How Direct WebRTC Transfer Works
           </span>
         </div>
 
@@ -92,11 +94,11 @@ export default function PrivacyPage() {
           {/* Step 1 */}
           <div className="flex flex-col items-center text-center space-y-2 relative group">
             <div className="w-12 h-12 rounded-full bg-blue-100/80 text-blue-600 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-              <Upload className="w-5 h-5" />
+              <Share2 className="w-5 h-5" />
             </div>
-            <h4 className="text-sm font-bold text-slate-900">1. Upload</h4>
+            <h4 className="text-sm font-bold text-slate-900">1. Select &amp; Pair</h4>
             <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
-              You upload your file(s) through your browser.
+              Select files on your device to generate a short-lived Share ID and QR code.
             </p>
             <div className="hidden md:block absolute top-6 -right-6 w-12 text-slate-300">
               <svg viewBox="0 0 40 12" fill="none" className="w-full h-auto">
@@ -108,11 +110,11 @@ export default function PrivacyPage() {
           {/* Step 2 */}
           <div className="flex flex-col items-center text-center space-y-2 relative group">
             <div className="w-12 h-12 rounded-full bg-emerald-100/80 text-emerald-600 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-              <Lock className="w-5 h-5" />
+              <Radio className="w-5 h-5" />
             </div>
-            <h4 className="text-sm font-bold text-slate-900">2. Secure & Store</h4>
+            <h4 className="text-sm font-bold text-slate-900">2. P2P Signaling</h4>
             <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
-              We securely store your file temporarily for the transfer.
+              Socket.IO exchanges connection handshakes only—never your actual files.
             </p>
             <div className="hidden md:block absolute top-6 -right-6 w-12 text-slate-300">
               <svg viewBox="0 0 40 12" fill="none" className="w-full h-auto">
@@ -124,11 +126,11 @@ export default function PrivacyPage() {
           {/* Step 3 */}
           <div className="flex flex-col items-center text-center space-y-2 relative group">
             <div className="w-12 h-12 rounded-full bg-purple-100/80 text-purple-600 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-              <Download className="w-5 h-5" />
+              <ArrowLeftRight className="w-5 h-5" />
             </div>
-            <h4 className="text-sm font-bold text-slate-900">3. Download</h4>
+            <h4 className="text-sm font-bold text-slate-900">3. Direct Stream</h4>
             <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
-              The recipient downloads the file from our server.
+              Bytes stream directly between peers over a DTLS-encrypted WebRTC DataChannel.
             </p>
             <div className="hidden md:block absolute top-6 -right-6 w-12 text-slate-300">
               <svg viewBox="0 0 40 12" fill="none" className="w-full h-auto">
@@ -140,11 +142,11 @@ export default function PrivacyPage() {
           {/* Step 4 */}
           <div className="flex flex-col items-center text-center space-y-2 group">
             <div className="w-12 h-12 rounded-full bg-amber-100/80 text-amber-600 flex items-center justify-center mb-1 group-hover:scale-110 transition-transform">
-              <Trash2 className="w-5 h-5" />
+              <ZapOff className="w-5 h-5" />
             </div>
-            <h4 className="text-sm font-bold text-slate-900">4. Auto Delete</h4>
+            <h4 className="text-sm font-bold text-slate-900">4. Session Closes Cleanly</h4>
             <p className="text-xs text-slate-500 max-w-[200px] leading-relaxed">
-              The file is permanently deleted after download or expiration.
+              Once complete or closed, ephemeral pairing tokens expire with zero files left on servers.
             </p>
           </div>
         </div>
@@ -152,29 +154,28 @@ export default function PrivacyPage() {
 
       {/* 4. Section 3: Bottom Dual Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 bg-blue-50/70 border border-blue-100 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-2xs">
+        <div className="lg:col-span-6 bg-blue-50/70 border border-blue-100 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-2xs">
           <div className="w-10 h-10 bg-white text-blue-600 rounded-xl flex items-center justify-center shrink-0 border border-blue-100 shadow-xs">
             <Lock className="w-5 h-5" />
           </div>
           <div className="space-y-0.5">
             <h4 className="text-xs sm:text-sm font-bold text-blue-600">Our Commitment</h4>
             <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-              We believe privacy is a fundamental right. Our goal is to make file sharing simple, fast, and private — today and in the future.
+              Files stay strictly between you and your recipient—fast, direct, and without intermediate file servers.
             </p>
           </div>
         </div>
 
-        <div className="lg:col-span-5 bg-blue-50/70 border border-blue-100 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-blue-600">Coming Soon</span>
-            <span className="bg-blue-100 text-blue-700 text-2xs font-extrabold px-2 py-0.5 rounded-full uppercase tracking-wider">
-              Future
-            </span>
+        <div className="lg:col-span-6 bg-emerald-50/70 border border-emerald-100 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-2xs">
+          <div className="w-10 h-10 bg-white text-emerald-600 rounded-xl flex items-center justify-center shrink-0 border border-emerald-100 shadow-xs">
+            <ShieldCheck className="w-5 h-5" />
           </div>
-          <h4 className="text-sm font-bold text-slate-900">End-to-End Encryption</h4>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            We are working on end-to-end encryption so that only you and your recipient can access your files.
-          </p>
+          <div className="space-y-0.5">
+            <h4 className="text-xs sm:text-sm font-bold text-emerald-700">Encrypted Peer Transport</h4>
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+              WebRTC DTLS transport encryption and active pairing verification ensure only authorized connected peers receive your files.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -182,7 +183,7 @@ export default function PrivacyPage() {
       <div className="text-center pt-2">
         <p className="text-xs text-slate-400 font-medium inline-flex items-center gap-1.5">
           <Lock className="w-3.5 h-3.5" />
-          Simple. Secure. Private. That&apos;s DropLink.
+          Direct. Encrypted. Zero Temporary Storage. That&apos;s DropLink.
         </p>
       </div>
     </Container>

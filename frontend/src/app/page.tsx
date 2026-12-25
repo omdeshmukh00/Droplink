@@ -4,7 +4,7 @@ import { Hero } from '@/components/Hero';
 import { SendCard } from '@/components/SendCard';
 import { ReceiveCard } from '@/components/ReceiveCard';
 import { BulkCard } from '@/components/BulkCard';
-import { Shield, QrCode, CreditCard, Trash2 } from 'lucide-react';
+import { Shield, QrCode, CreditCard, Wifi } from 'lucide-react';
 
 export default function Home() {
   return (
@@ -34,8 +34,8 @@ export default function Home() {
           <span>Share ID</span>
         </div>
         <div className="flex items-center gap-2 bg-white px-3.5 py-1.5 rounded-2xl border border-slate-200/80 shadow-2xs text-xs sm:text-sm font-semibold text-slate-700">
-          <Trash2 className="w-4 h-4 text-emerald-600" />
-          <span>Auto Delete</span>
+          <Wifi className="w-4 h-4 text-emerald-600" />
+          <span>Direct WebRTC</span>
         </div>
       </div>
     </Container>
