@@ -57,6 +57,11 @@ const resetPasswordWithOtpSchema = z.object({
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Current password is required'),
   newPassword: z.string().min(8, 'New password must be at least 8 characters'),
+  otp: z.string().trim().regex(/^\d{6}$/, '6-digit email OTP verification code is required'),
+});
+
+const updateRoleSchema = z.object({
+  role: z.enum(['ADMIN', 'MANAGER', 'VIEWER']),
 });
 
 const verifyTotpSetupSchema = z.object({
@@ -300,6 +305,22 @@ export class AdminController {
     });
   };
 
+  public requestPasswordChangeOtp = async (
+    req: AuthenticatedAdminRequest,
+    res: Response
+  ): Promise<Response> => {
+    try {
+      const data = await adminService.requestOtp(
+        req.adminUser!.email,
+        'RESET_PASSWORD',
+        extractMeta(req)
+      );
+      return res.status(HttpStatusCodes.OK).json({ success: true, data });
+    } catch (err) {
+      return handleAdminError(res, err);
+    }
+  };
+
   public changePassword = async (
     req: AuthenticatedAdminRequest,
     res: Response
@@ -316,6 +337,7 @@ export class AdminController {
         req.adminUser!.email,
         parsed.data.currentPassword,
         parsed.data.newPassword,
+        parsed.data.otp,
         extractMeta(req)
       );
       return res.status(HttpStatusCodes.OK).json({ success: true, data });
@@ -408,6 +430,31 @@ export class AdminController {
         targetEmail: parsed.data.email,
         role: parsed.data.role,
         originUrl: origin,
+        meta: extractMeta(req),
+      });
+      return res.status(HttpStatusCodes.OK).json({ success: true, data });
+    } catch (err) {
+      return handleAdminError(res, err);
+    }
+  };
+
+  public updateUserRole = async (
+    req: AuthenticatedAdminRequest,
+    res: Response
+  ): Promise<Response> => {
+    const targetId = String(req.params.id || '').trim();
+    const parsed = updateRoleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(HttpStatusCodes.BAD_REQUEST).json({
+        success: false,
+        message: parsed.error.issues[0]?.message || 'Valid role (ADMIN, MANAGER, VIEWER) required',
+      });
+    }
+    try {
+      const data = await adminService.updateSecondaryAdminRole({
+        mainAdminEmail: req.adminUser!.email,
+        targetIdOrEmail: targetId,
+        role: parsed.data.role,
         meta: extractMeta(req),
       });
       return res.status(HttpStatusCodes.OK).json({ success: true, data });

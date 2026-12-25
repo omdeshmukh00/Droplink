@@ -369,6 +369,7 @@ export class AdminService {
     email: string,
     currentPassword: string,
     newPassword: string,
+    otp: string,
     meta?: RequestMeta
   ): Promise<{ message: string }> {
     const user = await this.ensureActiveAdmin(email, 'PROFILE_PASSWORD_RESET', meta);
@@ -377,8 +378,22 @@ export class AdminService {
       throw new AdminAuthError('Current password is incorrect.', 400);
     }
 
+    const latestOtp = await this.repo.findLatestValidOtp(user.email, 'RESET_PASSWORD');
+    if (!latestOtp || !(await bcrypt.compare(otp.trim(), latestOtp.codeHash))) {
+      await this.repo.createAuditLog({
+        adminEmail: user.email,
+        action: 'PROFILE_PASSWORD_RESET',
+        status: 'FAILED',
+        ipAddress: meta?.ipAddress,
+        userAgent: meta?.userAgent,
+        details: { reason: 'Invalid or expired email OTP' },
+      });
+      throw new AdminAuthError('Invalid or expired 6-digit email OTP verification code.', 400);
+    }
+
     const passwordHash = await bcrypt.hash(newPassword, 10);
     await this.repo.updateUserByEmail(user.email, { passwordHash });
+    await this.repo.consumeOtp(user.email, 'RESET_PASSWORD');
 
     await this.repo.createAuditLog({
       adminEmail: user.email,
@@ -603,6 +618,39 @@ export class AdminService {
       token: this.issueJwt(updated),
       admin: this.sanitizeUser(updated),
     };
+  }
+
+  public async updateSecondaryAdminRole(params: {
+    mainAdminEmail: string;
+    targetIdOrEmail: string;
+    role: 'ADMIN' | 'MANAGER' | 'VIEWER';
+    meta?: RequestMeta;
+  }): Promise<SanitizedAdminUser> {
+    const target = await this.repo.findUserByIdOrEmail(params.targetIdOrEmail);
+    if (!target) {
+      throw new AdminAuthError('Admin user not found.', 404);
+    }
+    if (
+      target.isMainAdmin ||
+      target.email === (env.MAIN_ADMIN_EMAIL || 'heavydriver2030@gmail.com').toLowerCase()
+    ) {
+      throw new AdminAuthError('Cannot modify role of the main administrator.', 403);
+    }
+
+    const previousRole = target.role;
+    const updated =
+      (await this.repo.updateUserByEmail(target.email, { role: params.role })) ?? target;
+
+    await this.repo.createAuditLog({
+      adminEmail: params.mainAdminEmail,
+      action: 'ADMIN_ROLE_UPDATED',
+      status: 'SUCCESS',
+      ipAddress: params.meta?.ipAddress,
+      userAgent: metaAgent(params.meta),
+      details: { targetEmail: target.email, previousRole, newRole: params.role },
+    });
+
+    return this.sanitizeUser(updated);
   }
 
   public async banOrUnbanAdmin(params: {

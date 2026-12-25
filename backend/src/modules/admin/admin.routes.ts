@@ -28,6 +28,7 @@ router.get('/audit-logs', adminController.getAuditLogs);
 
 // Profile & Security Settings
 router.get('/profile', adminController.getProfile);
+router.post('/profile/password/request-otp', adminController.requestPasswordChangeOtp);
 router.post('/profile/password', adminController.changePassword);
 router.post('/profile/totp/setup', adminController.setupTotp);
 router.post('/profile/totp/verify', adminController.verifyTotpSetup);
@@ -37,6 +38,7 @@ router.post('/profile/leave', adminController.leavePosition);
 // Main Admin Team Controls
 router.get('/users', requireRoles(['MAIN_ADMIN']), adminController.listUsers);
 router.post('/users/invite', requireRoles(['MAIN_ADMIN']), adminController.inviteUser);
+router.patch('/users/:id/role', requireRoles(['MAIN_ADMIN']), adminController.updateUserRole);
 router.post('/users/:id/ban', requireRoles(['MAIN_ADMIN']), adminController.banUser);
 router.post('/users/:id/unban', requireRoles(['MAIN_ADMIN']), adminController.unbanUser);
 router.delete('/users/:id', requireRoles(['MAIN_ADMIN']), adminController.kickUser);

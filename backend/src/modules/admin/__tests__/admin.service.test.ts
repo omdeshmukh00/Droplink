@@ -238,6 +238,25 @@ describe('AdminService Workflows & Role Permissions', () => {
     assert.equal(accepted.admin.role, 'MANAGER');
     assert.equal(accepted.admin.status, 'ACTIVE');
 
+    // Main admin changes role MANAGER -> ADMIN -> VIEWER
+    const promoted = await ctx.service.updateSecondaryAdminRole({
+      mainAdminEmail: 'heavydriver2030@gmail.com',
+      targetIdOrEmail: 'xyx@mail.com',
+      role: 'ADMIN',
+    });
+    assert.equal(promoted.role, 'ADMIN');
+
+    // Profile password change requires valid Email OTP
+    await ctx.service.requestOtp('xyx@mail.com', 'RESET_PASSWORD');
+    const otpCode = ctx.getLastOtp();
+    await assert.rejects(
+      () => ctx.service.changePasswordInProfile('xyx@mail.com', 'SecretMgr123!', 'NewPass987!', '000000'),
+      (err: unknown) => err instanceof AdminAuthError && err.statusCode === 400
+    );
+    await ctx.service.changePasswordInProfile('xyx@mail.com', 'SecretMgr123!', 'NewPass987!', otpCode);
+    const relogin = await ctx.service.loginWithPassword('xyx@mail.com', 'NewPass987!');
+    assert.equal(relogin.admin.role, 'ADMIN');
+
     // Main admin bans xyx@mail.com -> login blocked
     await ctx.service.banOrUnbanAdmin({
       mainAdminEmail: 'heavydriver2030@gmail.com',
@@ -245,7 +264,7 @@ describe('AdminService Workflows & Role Permissions', () => {
       ban: true,
     });
     await assert.rejects(
-      () => ctx.service.loginWithPassword('xyx@mail.com', 'SecretMgr123!'),
+      () => ctx.service.loginWithPassword('xyx@mail.com', 'NewPass987!'),
       (err: unknown) => err instanceof AdminAuthError && err.statusCode === 403
     );
 
