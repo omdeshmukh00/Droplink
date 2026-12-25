@@ -151,6 +151,9 @@ export default function AdminDashboardPage() {
   // Password Change state
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [passwordOtp, setPasswordOtp] = useState('');
+  const [passwordOtpSent, setPasswordOtpSent] = useState(false);
+  const [sendingPasswordOtp, setSendingPasswordOtp] = useState(false);
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
@@ -179,6 +182,7 @@ export default function AdminDashboardPage() {
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
   const [teamBusyId, setTeamBusyId] = useState<string | null>(null);
+  const [kickTarget, setKickTarget] = useState<SanitizedAdminUser | null>(null);
   const [leavingConfirm, setLeavingConfirm] = useState(false);
   const [leavingBusy, setLeavingBusy] = useState(false);
 
@@ -341,6 +345,30 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleRequestPasswordOtp = async () => {
+    const headers = getAuthHeaders();
+    if (!headers) return signOut();
+
+    setBannerError(null);
+    setBannerSuccess(null);
+    setSendingPasswordOtp(true);
+    try {
+      const res = await axios.post<{
+        success: boolean;
+        data?: { message?: string };
+      }>(`${getApiUrl()}/admin/profile/password/request-otp`, {}, { headers });
+      setPasswordOtpSent(true);
+      setBannerSuccess(
+        res.data?.data?.message ||
+          `6-digit OTP sent to ${dashboard?.admin.email || 'your email'}.`
+      );
+    } catch (err) {
+      setBannerError(extractAxiosError(err, 'Failed to send password verification OTP.'));
+    } finally {
+      setSendingPasswordOtp(false);
+    }
+  };
+
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     const headers = getAuthHeaders();
@@ -352,11 +380,13 @@ export default function AdminDashboardPage() {
     try {
       await axios.post(
         `${getApiUrl()}/admin/profile/password`,
-        { currentPassword, newPassword },
+        { currentPassword, newPassword, otp: passwordOtp.trim() },
         { headers }
       );
       setCurrentPassword('');
       setNewPassword('');
+      setPasswordOtp('');
+      setPasswordOtpSent(false);
       setBannerSuccess('Admin password updated successfully.');
       await fetchAllAdminData(true);
     } catch (err) {
@@ -477,6 +507,32 @@ export default function AdminDashboardPage() {
     }
   };
 
+  const handleRoleChange = async (
+    target: SanitizedAdminUser,
+    nextRole: 'ADMIN' | 'MANAGER' | 'VIEWER'
+  ) => {
+    if (target.role === nextRole) return;
+    const headers = getAuthHeaders();
+    if (!headers) return signOut();
+
+    setBannerError(null);
+    setBannerSuccess(null);
+    setTeamBusyId(target.id);
+    try {
+      await axios.patch(
+        `${getApiUrl()}/admin/users/${encodeURIComponent(target.id)}/role`,
+        { role: nextRole },
+        { headers }
+      );
+      setBannerSuccess(`Updated ${target.email} role to ${nextRole}.`);
+      await fetchAllAdminData(true);
+    } catch (err) {
+      setBannerError(extractAxiosError(err, 'Failed to update admin role.'));
+    } finally {
+      setTeamBusyId(null);
+    }
+  };
+
   const handleBanToggle = async (target: SanitizedAdminUser) => {
     const headers = getAuthHeaders();
     if (!headers) return signOut();
@@ -514,6 +570,7 @@ export default function AdminDashboardPage() {
         headers,
       });
       setBannerSuccess(`${target.email} has been removed from admin_users.`);
+      setKickTarget(null);
       await fetchAllAdminData(true);
     } catch (err) {
       setBannerError(extractAxiosError(err, 'Failed to remove admin.'));
@@ -1121,9 +1178,45 @@ export default function AdminDashboardPage() {
                     </button>
                   </div>
                 </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Email OTP Verification
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      value={passwordOtp}
+                      onChange={(e) =>
+                        setPasswordOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="6-digit OTP"
+                      className="flex-1 min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-sm tracking-[0.2em] font-bold text-slate-900 focus:bg-white focus:border-blue-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={sendingPasswordOtp}
+                      onClick={handleRequestPasswordOtp}
+                      className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold shrink-0 cursor-pointer"
+                    >
+                      {sendingPasswordOtp
+                        ? 'Sending...'
+                        : passwordOtpSent
+                        ? 'Resend OTP'
+                        : 'Send OTP'}
+                    </button>
+                  </div>
+                </div>
                 <button
                   type="submit"
-                  disabled={changingPassword || newPassword.length < 8}
+                  disabled={
+                    changingPassword ||
+                    !currentPassword.trim() ||
+                    newPassword.length < 8 ||
+                    passwordOtp.length !== 6
+                  }
                   className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
                   {changingPassword ? 'Updating...' : 'Update Password'}
@@ -1318,39 +1411,60 @@ export default function AdminDashboardPage() {
                 </div>
               )}
 
-              {/* Team Members Table */}
+              {/* Team Members Table with fixed column widths so Ban/Unban toggles never shift columns */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[780px] table-fixed text-left text-xs">
                   <thead>
                     <tr className="border-b border-slate-200 text-slate-500 uppercase text-[11px]">
-                      <th className="py-2 pr-4">Email</th>
-                      <th className="py-2 pr-4">Role</th>
-                      <th className="py-2 pr-4">TOTP</th>
-                      <th className="py-2 pr-4">Status</th>
-                      <th className="py-2 pr-4">Last Login</th>
-                      <th className="py-2 text-right">Actions</th>
+                      <th className="w-[29%] py-2 pr-3">Email</th>
+                      <th className="w-[17%] py-2 pr-3">Role</th>
+                      <th className="w-[10%] py-2 pr-3">TOTP</th>
+                      <th className="w-[12%] py-2 pr-3">Status</th>
+                      <th className="w-[15%] py-2 pr-3">Last Login</th>
+                      <th className="w-[17%] py-2 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {teamUsers.map((member) => (
                       <tr key={member.id}>
-                        <td className="py-2.5 pr-4 font-bold text-slate-900">
-                          {member.email}
-                          {member.isMainAdmin && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-extrabold">
-                              MAIN
-                            </span>
+                        <td className="py-2.5 pr-3 font-bold text-slate-900">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="truncate">{member.email}</span>
+                            {member.isMainAdmin && (
+                              <span className="px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-extrabold shrink-0">
+                                MAIN
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3 font-semibold text-slate-700">
+                          {member.isMainAdmin ? (
+                            <span>{member.role}</span>
+                          ) : (
+                            <select
+                              aria-label={`Role for ${member.email}`}
+                              disabled={teamBusyId === member.id}
+                              value={member.role}
+                              onChange={(e) =>
+                                handleRoleChange(
+                                  member,
+                                  e.target.value as 'ADMIN' | 'MANAGER' | 'VIEWER'
+                                )
+                              }
+                              className="w-full max-w-[130px] rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-bold text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none cursor-pointer disabled:opacity-50"
+                            >
+                              <option value="ADMIN">ADMIN</option>
+                              <option value="MANAGER">MANAGER</option>
+                              <option value="VIEWER">VIEWER</option>
+                            </select>
                           )}
                         </td>
-                        <td className="py-2.5 pr-4 font-semibold text-slate-700">
-                          {member.role}
-                        </td>
-                        <td className="py-2.5 pr-4">
+                        <td className="py-2.5 pr-3 whitespace-nowrap">
                           {member.totpVerified ? 'Verified' : 'Off'}
                         </td>
-                        <td className="py-2.5 pr-4">
+                        <td className="py-2.5 pr-3">
                           <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                            className={`inline-flex items-center justify-center w-[74px] px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                               member.status === 'ACTIVE'
                                 ? 'bg-emerald-50 text-emerald-700'
                                 : 'bg-red-50 text-red-700'
@@ -1359,28 +1473,28 @@ export default function AdminDashboardPage() {
                             {member.status}
                           </span>
                         </td>
-                        <td className="py-2.5 pr-4 text-slate-500">
+                        <td className="py-2.5 pr-3 text-slate-500 whitespace-nowrap">
                           {formatDateTime(member.lastLoginAt)}
                         </td>
-                        <td className="py-2.5 text-right">
+                        <td className="py-2.5 text-right whitespace-nowrap">
                           {!member.isMainAdmin ? (
-                            <div className="inline-flex items-center gap-1.5">
+                            <div className="inline-flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
                                 disabled={teamBusyId === member.id}
                                 onClick={() => handleBanToggle(member)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 w-[84px] py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 font-bold cursor-pointer disabled:opacity-50"
                               >
-                                <Ban className="w-3 h-3" />
+                                <Ban className="w-3 h-3 shrink-0" />
                                 <span>{member.status === 'BANNED' ? 'Unban' : 'Ban'}</span>
                               </button>
                               <button
                                 type="button"
                                 disabled={teamBusyId === member.id}
-                                onClick={() => handleKickUser(member)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer"
+                                onClick={() => setKickTarget(member)}
+                                className="inline-flex items-center justify-center gap-1 w-[72px] py-1 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 font-bold cursor-pointer disabled:opacity-50"
                               >
-                                <Trash2 className="w-3 h-3" />
+                                <Trash2 className="w-3 h-3 shrink-0" />
                                 <span>Kick</span>
                               </button>
                             </div>
@@ -1469,6 +1583,50 @@ export default function AdminDashboardPage() {
                   )}
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Kick Confirmation Modal */}
+      {kickTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kick-modal-title"
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <h3 id="kick-modal-title" className="text-base font-extrabold text-slate-900">
+                  Are you sure you want to kick this admin?
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Removing <strong>{kickTarget.email}</strong> ({kickTarget.role}) will revoke any pending invites and permanently delete their credentials from <code>admin_users</code>.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={teamBusyId === kickTarget.id}
+                onClick={() => setKickTarget(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={teamBusyId === kickTarget.id}
+                onClick={() => handleKickUser(kickTarget)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{teamBusyId === kickTarget.id ? 'Removing...' : 'Yes, Kick Admin'}</span>
+              </button>
             </div>
           </div>
         </div>
