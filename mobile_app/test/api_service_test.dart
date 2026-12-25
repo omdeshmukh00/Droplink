@@ -257,6 +257,38 @@ void main() {
       expect(reply, contains('9-digit Share ID'));
     });
 
+    test('fetchSystemStatus parses aiEnabled and maintenance mode toggles', () async {
+      final mockClient = MockClient((request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/v1/system/status');
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'aiEnabled': false,
+              'maintenance': {
+                'all': false,
+                'send': true,
+                'receive': false,
+                'bulk': true,
+                'message': 'Scheduled upgrade in progress.',
+              },
+            },
+          }),
+          200,
+        );
+      });
+
+      final service = ApiService(client: mockClient, baseUrl: 'http://mock-backend');
+      final status = await service.fetchSystemStatus();
+      expect(status.aiEnabled, isFalse);
+      expect(status.maintenanceAll, isFalse);
+      expect(status.maintenanceSend, isTrue);
+      expect(status.maintenanceReceive, isFalse);
+      expect(status.maintenanceBulk, isTrue);
+      expect(status.maintenanceMessage, 'Scheduled upgrade in progress.');
+    });
+
     test('WebRtcService queues ICE candidates received before PeerConnection initialization', () async {
       final rtc = WebRtcService();
       expect(rtc.queuedCandidateCount, 0);

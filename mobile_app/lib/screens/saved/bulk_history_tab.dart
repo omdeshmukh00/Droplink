@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/file_utils.dart';
 import '../../models/history_record_model.dart';
+import '../../services/device_files_service.dart';
 import '../../services/local_storage_service.dart';
 import '../../widgets/empty_state_view.dart';
 
@@ -20,17 +21,47 @@ class _BulkHistoryTabState extends State<BulkHistoryTab> {
   @override
   void initState() {
     super.initState();
+    LocalStorageService.historyVersion.addListener(_onHistoryChanged);
     _loadHistory();
   }
 
+  @override
+  void dispose() {
+    LocalStorageService.historyVersion.removeListener(_onHistoryChanged);
+    super.dispose();
+  }
+
+  void _onHistoryChanged() {
+    if (mounted) {
+      _loadHistory();
+    }
+  }
+
   Future<void> _loadHistory() async {
-    setState(() => _isLoading = true);
+    if (_records.isEmpty) {
+      setState(() => _isLoading = true);
+    }
     final all = await LocalStorageService.getHistoryRecords();
     if (mounted) {
       setState(() {
         _records = all.where((r) => r.isBulk).toList();
         _isLoading = false;
       });
+    }
+  }
+
+  Future<void> _openRecord(HistoryRecordModel record) async {
+    final res = await DeviceFilesService.openFile(
+      path: record.filePath,
+      contentUri: record.contentUri,
+    );
+    if (!res.opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message ?? 'Unable to open "${record.fileName}"'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -72,7 +103,8 @@ class _BulkHistoryTabState extends State<BulkHistoryTab> {
       return const EmptyStateView(
         icon: Icons.folder_shared_rounded,
         title: 'No Bulk Files Saved',
-        description: 'Files received during bulk sessions will be organized in DropLink/Bulk/<session-date>/<participant>/',
+        description:
+            'Files received during bulk sessions are saved in Downloads/DropLink/Bulk/<session-date>/<participant>/. Tap any file to open.',
       );
     }
 
@@ -86,99 +118,110 @@ class _BulkHistoryTabState extends State<BulkHistoryTab> {
         final fileIcon = FileUtils.getFileIcon(record.fileName);
         final dateStr = DateFormat('yyyy-MM-dd • HH:mm').format(record.timestamp);
 
-        return Container(
-          margin: const EdgeInsets.only(bottom: 10),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: isDark ? AppColors.darkCard : Colors.white,
+        return Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: () => _openRecord(record),
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  color: AppColors.bulk.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(14),
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: isDark ? AppColors.darkCard : Colors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: isDark ? AppColors.darkBorder : AppColors.lightBorder,
                 ),
-                child: Icon(fileIcon, color: fileColor, size: 24),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      record.fileName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
-                      ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      color: AppColors.bulk.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
                     ),
-                    const SizedBox(height: 4),
-                    Row(
+                    child: Icon(fileIcon, color: fileColor, size: 24),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.bulkContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            record.participantName ?? 'Participant',
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.bulk,
-                            ),
+                        Text(
+                          record.fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        if (record.bulkCode != null) ...[
-                          Text(
-                            'Session #${record.bulkCode}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                        const SizedBox(height: 4),
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: AppColors.bulkContainer,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                record.participantName ?? 'Participant',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.bulk,
+                                ),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text('•', style: TextStyle(color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted)),
-                          const SizedBox(width: 6),
-                        ],
+                            const SizedBox(width: 8),
+                            if (record.bulkCode != null) ...[
+                              Flexible(
+                                child: Text(
+                                  'Session #${record.bulkCode}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text('•', style: TextStyle(color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted)),
+                              const SizedBox(width: 6),
+                            ],
+                            Text(
+                              FileUtils.formatBytes(record.fileSize),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
                         Text(
-                          FileUtils.formatBytes(record.fileSize),
+                          dateStr,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 10,
                             color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      dateStr,
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  IconButton(
+                    onPressed: () => _deleteRecord(record),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 20, color: AppColors.danger),
+                    tooltip: 'Delete File',
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: () => _deleteRecord(record),
-                icon: const Icon(Icons.delete_outline_rounded, size: 20, color: AppColors.danger),
-                tooltip: 'Delete File',
-              ),
-            ],
+            ),
           ),
         );
       },

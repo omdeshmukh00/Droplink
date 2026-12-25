@@ -1,11 +1,17 @@
 package com.example.mobile_app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.media.MediaScannerConnection
 import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
@@ -15,15 +21,20 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Size
+import android.webkit.MimeTypeMap
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
     private val channelName = "com.example.mobile_app/device_files"
@@ -88,6 +99,40 @@ class MainActivity : FlutterActivity() {
                     } else {
                         generateThumbnailFile(path, isVideo, result)
                     }
+                }
+                "getAppIconPath" -> {
+                    val packageName = call.argument<String>("packageName")
+                    val path = call.argument<String>("path")
+                    generateAppIconFile(packageName, path, result)
+                }
+                "saveToDownloads" -> {
+                    val sourcePath = call.argument<String>("sourcePath")
+                    val fileName = call.argument<String>("fileName")
+                    val subDir = call.argument<String>("subDir") ?: "DropLink"
+                    if (sourcePath.isNullOrBlank() || fileName.isNullOrBlank()) {
+                        result.success(null)
+                    } else {
+                        backgroundExecutor.execute {
+                            val saved = saveFileToPublicDownloads(sourcePath, fileName, subDir)
+                            runOnUiThread { result.success(saved) }
+                        }
+                    }
+                }
+                "openFile" -> {
+                    val path = call.argument<String>("path")
+                    val contentUri = call.argument<String>("contentUri")
+                    val opened = openDeviceFile(path, contentUri)
+                    result.success(opened)
+                }
+                "deleteContentUri" -> {
+                    val contentUri = call.argument<String>("contentUri")
+                    var deleted = false
+                    if (!contentUri.isNullOrBlank()) {
+                        try {
+                            deleted = contentResolver.delete(Uri.parse(contentUri), null, null) > 0
+                        } catch (_: Exception) {}
+                    }
+                    result.success(deleted)
                 }
                 "getInitialSharedFiles" -> {
                     val intentsToProcess = pendingShareIntents.toList()
@@ -304,6 +349,7 @@ class MainActivity : FlutterActivity() {
             list.add(
                 mapOf(
                     "name" to "$label.apk",
+                    "packageName" to appInfo.packageName,
                     "path" to sourcePath,
                     "size" to apkFile.length()
                 )
@@ -399,5 +445,448 @@ class MainActivity : FlutterActivity() {
     private fun sha256Short(input: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
         return bytes.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun resolveMimeType(fileName: String): String {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "pdf" -> "application/pdf"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
+            "bmp" -> "image/bmp"
+            "svg" -> "image/svg+xml"
+            "heic", "heif" -> "image/heic"
+            "mp4" -> "video/mp4"
+            "mkv" -> "video/x-matroska"
+            "mov" -> "video/quicktime"
+            "avi" -> "video/x-msvideo"
+            "webm" -> "video/webm"
+            "3gp" -> "video/3gpp"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
+            "m4a" -> "audio/mp4"
+            "ogg", "opus" -> "audio/ogg"
+            "flac" -> "audio/flac"
+            "aac" -> "audio/aac"
+            "txt", "log", "md", "csv" -> "text/plain"
+            "doc" -> "application/msword"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "xls" -> "application/vnd.ms-excel"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "ppt" -> "application/vnd.ms-powerpoint"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            "zip" -> "application/zip"
+            "rar" -> "application/vnd.rar"
+            "7z" -> "application/x-7z-compressed"
+            "apk" -> "application/vnd.android.package-archive"
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "application/octet-stream"
+        }
+    }
+
+    private fun generateAppIconFile(
+        packageName: String?,
+        apkPath: String?,
+        result: MethodChannel.Result
+    ) {
+        thumbnailExecutor.execute {
+            try {
+                val iconDir = File(cacheDir, "app_icons").apply {
+                    if (!exists()) mkdirs()
+                }
+                val cacheInput = if (!packageName.isNullOrBlank()) {
+                    "pkg_$packageName"
+                } else if (!apkPath.isNullOrBlank()) {
+                    val f = File(apkPath)
+                    "apk_${apkPath}_${f.length()}_${f.lastModified()}"
+                } else {
+                    runOnUiThread { result.success(null) }
+                    return@execute
+                }
+
+                val iconFile = File(iconDir, "${sha256Short(cacheInput)}.png")
+                if (iconFile.exists() && iconFile.length() > 0) {
+                    runOnUiThread { result.success(iconFile.absolutePath) }
+                    return@execute
+                }
+
+                val pm = packageManager
+                var drawable: Drawable? = null
+                if (!packageName.isNullOrBlank()) {
+                    try {
+                        drawable = pm.getApplicationIcon(packageName)
+                    } catch (_: Exception) {}
+                }
+                if (drawable == null && !apkPath.isNullOrBlank() && apkPath.lowercase().endsWith(".apk")) {
+                    val file = File(apkPath)
+                    if (file.exists()) {
+                        val pkgInfo = pm.getPackageArchiveInfo(apkPath, 0)
+                        val appInfo = pkgInfo?.applicationInfo
+                        if (appInfo != null) {
+                            appInfo.sourceDir = apkPath
+                            appInfo.publicSourceDir = apkPath
+                            drawable = appInfo.loadIcon(pm)
+                        }
+                    }
+                }
+
+                if (drawable == null) {
+                    runOnUiThread { result.success(null) }
+                    return@execute
+                }
+
+                val size = 96
+                val bitmap = drawableToBitmap(drawable, size)
+                FileOutputStream(iconFile).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 90, out)
+                }
+                bitmap.recycle()
+
+                runOnUiThread { result.success(iconFile.absolutePath) }
+            } catch (_: Exception) {
+                runOnUiThread { result.success(null) }
+            }
+        }
+    }
+
+    private fun drawableToBitmap(drawable: Drawable, targetSize: Int): Bitmap {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return Bitmap.createScaledBitmap(drawable.bitmap, targetSize, targetSize, true)
+        }
+        val bitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        return bitmap
+    }
+
+    private fun saveFileToPublicDownloads(
+        sourcePath: String,
+        fileName: String,
+        subDir: String
+    ): Map<String, String>? {
+        val sourceFile = File(sourcePath)
+        if (!sourceFile.exists()) return null
+
+        val cleanSubDir = subDir.trim('/').ifBlank { "DropLink" }
+        val mimeType = resolveMimeType(fileName)
+        val isImage = mimeType.startsWith("image/")
+        val isVideo = mimeType.startsWith("video/")
+        val nowMs = System.currentTimeMillis()
+        val nowSec = nowMs / 1000L
+
+        val canDirectWritePublic = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager())
+
+        // Fast & unified public Downloads write when direct storage access is permitted (< Q or MANAGE_EXTERNAL_STORAGE).
+        // Scanning immediately via MediaScannerConnection indexes the exact file into Downloads AND Images/Video
+        // with bucket_display_name = "DropLink" so File Manager and Gallery/Photos both update instantly without duplicates.
+        if (canDirectWritePublic) {
+            try {
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val targetDir = File(downloadsDir, cleanSubDir).apply {
+                    if (!exists()) mkdirs()
+                }
+                val destFile = resolveUniqueDestFile(targetDir, fileName)
+                FileInputStream(sourceFile).use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                destFile.setLastModified(nowMs)
+
+                var scannedUri = scanAndNotifyMedia(destFile.absolutePath, mimeType, null)
+                if ((isImage && scannedUri?.toString()?.contains("/images/") != true) ||
+                    (isVideo && scannedUri?.toString()?.contains("/video/") != true)
+                ) {
+                    val galleryUri = insertMediaCopyToGallery(
+                        sourceFile = destFile,
+                        fileName = destFile.name,
+                        mimeType = mimeType,
+                        isImage = isImage,
+                        nowMs = nowMs,
+                        nowSec = nowSec
+                    )
+                    if (galleryUri != null) {
+                        scannedUri = galleryUri
+                    }
+                }
+
+                return mapOf(
+                    "path" to destFile.absolutePath,
+                    "contentUri" to (scannedUri?.toString() ?: ""),
+                    "fileName" to destFile.name
+                )
+            } catch (_: Exception) {
+                // Fall back to MediaStore scoped insert below
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$cleanSubDir"
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                    put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+                    put(MediaStore.Downloads.DATE_ADDED, nowSec)
+                    put(MediaStore.Downloads.DATE_MODIFIED, nowSec)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+
+                val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        FileInputStream(sourceFile).use { input ->
+                            input.copyTo(out)
+                        }
+                    } ?: run {
+                        contentResolver.delete(uri, null, null)
+                        throw IllegalStateException("Failed to open MediaStore output stream")
+                    }
+
+                    val publishValues = ContentValues().apply {
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                        put(MediaStore.Downloads.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+                    }
+                    contentResolver.update(uri, publishValues, null, null)
+
+                    var resolvedPath = ""
+                    var actualName = fileName
+                    contentResolver.query(
+                        uri,
+                        arrayOf(MediaStore.MediaColumns.DATA, MediaStore.MediaColumns.DISPLAY_NAME),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val dataIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                            val nameIdx = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                            if (dataIdx >= 0 && !cursor.isNull(dataIdx)) {
+                                resolvedPath = cursor.getString(dataIdx) ?: ""
+                            }
+                            if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
+                                actualName = cursor.getString(nameIdx) ?: fileName
+                            }
+                        }
+                    }
+
+                    if (resolvedPath.isBlank()) {
+                        val fallbackPublic = File(
+                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                            "$cleanSubDir/$actualName"
+                        )
+                        if (fallbackPublic.exists()) {
+                            resolvedPath = fallbackPublic.absolutePath
+                        }
+                    }
+
+                    var scannedUri: Uri? = null
+                    if (resolvedPath.isNotBlank()) {
+                        try {
+                            File(resolvedPath).setLastModified(nowMs)
+                        } catch (_: Exception) {}
+                        scannedUri = scanAndNotifyMedia(resolvedPath, mimeType, uri)
+                    } else {
+                        notifyAllMediaCollections(uri)
+                    }
+
+                    if (isImage || isVideo) {
+                        val hasGalleryEntry = (isImage && scannedUri?.toString()?.contains("/images/") == true) ||
+                            (isVideo && scannedUri?.toString()?.contains("/video/") == true)
+                        if (!hasGalleryEntry) {
+                            insertMediaCopyToGallery(
+                                sourceFile = sourceFile,
+                                fileName = actualName,
+                                mimeType = mimeType,
+                                isImage = isImage,
+                                nowMs = nowMs,
+                                nowSec = nowSec
+                            )
+                        }
+                    }
+
+                    return mapOf(
+                        "path" to resolvedPath,
+                        "contentUri" to uri.toString(),
+                        "fileName" to actualName
+                    )
+                }
+            } catch (_: Exception) {
+                // Handled below
+            }
+        }
+
+        return null
+    }
+
+    private fun resolveUniqueDestFile(targetDir: File, fileName: String): File {
+        var destFile = File(targetDir, fileName)
+        if (destFile.exists()) {
+            val base = fileName.substringBeforeLast('.', fileName)
+            val ext = fileName.substringAfterLast('.', "")
+            val suffix = System.currentTimeMillis()
+            val uniqueName = if (ext.isNotEmpty()) "${base}_$suffix.$ext" else "${base}_$suffix"
+            destFile = File(targetDir, uniqueName)
+        }
+        return destFile
+    }
+
+    private fun scanAndNotifyMedia(path: String, mimeType: String, extraUri: Uri?): Uri? {
+        var scannedUri: Uri? = null
+        val latch = CountDownLatch(1)
+        try {
+            MediaScannerConnection.scanFile(
+                applicationContext,
+                arrayOf(path),
+                arrayOf(mimeType)
+            ) { _, uri ->
+                scannedUri = uri
+                latch.countDown()
+            }
+            latch.await(2000, TimeUnit.MILLISECONDS)
+        } catch (_: Exception) {
+            latch.countDown()
+        }
+        notifyAllMediaCollections(scannedUri ?: extraUri)
+        return scannedUri
+    }
+
+    private fun notifyAllMediaCollections(itemUri: Uri?) {
+        try {
+            if (itemUri != null) {
+                contentResolver.notifyChange(itemUri, null)
+            }
+            contentResolver.notifyChange(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, null)
+            contentResolver.notifyChange(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, null)
+            contentResolver.notifyChange(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, null)
+            contentResolver.notifyChange(MediaStore.Files.getContentUri("external"), null)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                contentResolver.notifyChange(MediaStore.Downloads.EXTERNAL_CONTENT_URI, null)
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun insertMediaCopyToGallery(
+        sourceFile: File,
+        fileName: String,
+        mimeType: String,
+        isImage: Boolean,
+        nowMs: Long,
+        nowSec: Long
+    ): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !sourceFile.exists()) return null
+        return try {
+            val collectionUri = if (isImage) {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            }
+            val relDir = if (isImage) {
+                "${Environment.DIRECTORY_PICTURES}/DropLink"
+            } else {
+                "${Environment.DIRECTORY_MOVIES}/DropLink"
+            }
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relDir)
+                put(MediaStore.MediaColumns.DATE_ADDED, nowSec)
+                put(MediaStore.MediaColumns.DATE_MODIFIED, nowSec)
+                put(MediaStore.MediaColumns.DATE_TAKEN, nowMs)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(collectionUri, values) ?: return null
+            contentResolver.openOutputStream(uri)?.use { out ->
+                FileInputStream(sourceFile).use { input ->
+                    input.copyTo(out)
+                }
+            } ?: run {
+                contentResolver.delete(uri, null, null)
+                return null
+            }
+            val doneValues = ContentValues().apply {
+                put(MediaStore.MediaColumns.IS_PENDING, 0)
+            }
+            contentResolver.update(uri, doneValues, null, null)
+            notifyAllMediaCollections(uri)
+            uri
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openDeviceFile(path: String?, contentUriStr: String?): Map<String, Any> {
+        return try {
+            var targetUri: Uri? = null
+            var effectiveName = path?.substringAfterLast('/') ?: "file"
+
+            if (!path.isNullOrBlank()) {
+                val file = File(path)
+                if (file.exists()) {
+                    try {
+                        targetUri = FileProvider.getUriForFile(
+                            this,
+                            "$packageName.fileprovider",
+                            file
+                        )
+                        effectiveName = file.name
+                    } catch (_: Exception) {
+                        // Fall back to contentUri if FileProvider cannot map this path
+                    }
+                }
+            }
+
+            if (targetUri == null && !contentUriStr.isNullOrBlank()) {
+                targetUri = Uri.parse(contentUriStr)
+            }
+
+            if (targetUri == null) {
+                return mapOf(
+                    "opened" to false,
+                    "message" to "File was not found on device storage."
+                )
+            }
+
+            val detectedType = contentResolver.getType(targetUri)
+            val resolvedType = if (!detectedType.isNullOrBlank() && detectedType != "application/octet-stream") {
+                detectedType
+            } else {
+                resolveMimeType(effectiveName)
+            }
+
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(targetUri, resolvedType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+            try {
+                startActivity(viewIntent)
+                mapOf("opened" to true)
+            } catch (_: ActivityNotFoundException) {
+                val fallbackIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(targetUri, "*/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try {
+                    startActivity(Intent.createChooser(fallbackIntent, "Open file with"))
+                    mapOf("opened" to true)
+                } catch (_: ActivityNotFoundException) {
+                    mapOf(
+                        "opened" to false,
+                        "message" to "No app installed to open this file type."
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            mapOf(
+                "opened" to false,
+                "message" to (e.message ?: "Unable to open file.")
+            )
+        }
     }
 }

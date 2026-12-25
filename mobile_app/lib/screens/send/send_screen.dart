@@ -14,21 +14,36 @@ import '../../services/device_files_service.dart';
 import '../../services/file_picker_service.dart';
 import '../../services/webrtc_service.dart';
 import '../../widgets/file_category_sheet.dart';
+import '../../widgets/maintenance_banner.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/transfer_progress_card.dart';
+
+enum _AppsSubsection {
+  installedApps,
+  packages,
+}
 
 class SendScreen extends StatefulWidget {
   final ValueNotifier<List<FileItemModel>>? incomingSharedFilesNotifier;
   final ValueNotifier<int>? endSessionSignal;
   final VoidCallback? onSessionStarting;
+  final VoidCallback? onNavigateHome;
   final ApiService? apiService;
+  final bool isMaintenanceBlocked;
+  final String? maintenanceMessage;
+  @visibleForTesting
+  final bool? overrideHasFilesPermission;
 
   const SendScreen({
     super.key,
     this.incomingSharedFilesNotifier,
     this.endSessionSignal,
     this.onSessionStarting,
+    this.onNavigateHome,
     this.apiService,
+    this.isMaintenanceBlocked = false,
+    this.maintenanceMessage,
+    this.overrideHasFilesPermission,
   });
 
   @override
@@ -70,6 +85,7 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
 
   // Device file browser state
   FileCategory _activeBrowseCategory = FileCategory.documents;
+  _AppsSubsection? _activeAppsSubsection = _AppsSubsection.installedApps;
   bool _hasFilesPermission = false;
   bool _isLoadingDeviceFiles = false;
   List<FileItemModel> _deviceFiles = [];
@@ -150,7 +166,8 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _checkPermissionAndLoadFiles() async {
-    final granted = await DeviceFilesService.hasStoragePermission();
+    final granted = widget.overrideHasFilesPermission ??
+        await DeviceFilesService.hasStoragePermission();
     if (!mounted) return;
     final changed = granted != _hasFilesPermission;
     setState(() {
@@ -663,6 +680,14 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (widget.isMaintenanceBlocked) {
+      return MaintenanceBanner(
+        modeLabel: 'Send Files',
+        message: widget.maintenanceMessage,
+        onGoHome: widget.onNavigateHome,
+      );
+    }
 
     if (_activeSession != null) {
       return _buildActiveSessionView(isDark);
@@ -1210,14 +1235,16 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
                                                   isVideo: cat == FileCategory.videos,
                                                   isDark: isDark,
                                                 )
-                                              : Container(
-                                                  color: itemColor.withValues(alpha: 0.12),
-                                                  child: Icon(
-                                                    FileUtils.getFileIcon(item.name),
-                                                    color: itemColor,
-                                                    size: 20,
-                                                  ),
-                                                ),
+                                              : cat == FileCategory.apps
+                                                  ? _buildAppOrPackageLeading(item, isDark)
+                                                  : Container(
+                                                      color: itemColor.withValues(alpha: 0.12),
+                                                      child: Icon(
+                                                        FileUtils.getFileIcon(item.name),
+                                                        color: itemColor,
+                                                        size: 20,
+                                                      ),
+                                                    ),
                                         ),
                                       ),
                                       title: Text(
@@ -1919,7 +1946,21 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
       );
     }
 
-    if (_deviceFiles.isEmpty) {
+    final isAppsCategory = _activeBrowseCategory == FileCategory.apps;
+    final activeAppsSub = _activeAppsSubsection ?? _AppsSubsection.installedApps;
+    final installedApps = isAppsCategory
+        ? _deviceFiles.where((f) => f.isInstalledApp).toList()
+        : const <FileItemModel>[];
+    final packages = isAppsCategory
+        ? _deviceFiles.where((f) => !f.isInstalledApp).toList()
+        : const <FileItemModel>[];
+    final displayedFiles = isAppsCategory
+        ? (activeAppsSub == _AppsSubsection.installedApps
+            ? installedApps
+            : packages)
+        : _deviceFiles;
+
+    if (!isAppsCategory && _deviceFiles.isEmpty) {
       return SingleChildScrollView(
         physics: const BouncingScrollPhysics(),
         padding: EdgeInsets.only(bottom: bottomClearance),
@@ -1975,7 +2016,11 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(17)),
         child: CustomScrollView(
-          key: PageStorageKey<FileCategory>(_activeBrowseCategory),
+          key: PageStorageKey<String>(
+            isAppsCategory
+                ? '${_activeBrowseCategory.name}_${activeAppsSub.name}'
+                : _activeBrowseCategory.name,
+          ),
           physics: const BouncingScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
@@ -1987,7 +2032,9 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '$categoryLabel (${_deviceFiles.length})',
+                          isAppsCategory
+                              ? 'Apps & Packages (${_deviceFiles.length})'
+                              : '$categoryLabel (${_deviceFiles.length})',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -2007,11 +2054,86 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+                  if (isAppsCategory)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                      child: Container(
+                        padding: const EdgeInsets.all(4),
+                        decoration: BoxDecoration(
+                          color: isDark ? AppColors.darkSurface : const Color(0xFFF1F5F9),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: _buildAppsSubsectionTab(
+                                label: 'Installed Apps (${installedApps.length})',
+                                icon: Icons.apps_rounded,
+                                selected: activeAppsSub == _AppsSubsection.installedApps,
+                                onTap: () => setState(
+                                  () => _activeAppsSubsection = _AppsSubsection.installedApps,
+                                ),
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: _buildAppsSubsectionTab(
+                                label: 'Packages (${packages.length})',
+                                icon: Icons.inventory_2_rounded,
+                                selected: activeAppsSub == _AppsSubsection.packages,
+                                onTap: () => setState(
+                                  () => _activeAppsSubsection = _AppsSubsection.packages,
+                                ),
+                                isDark: isDark,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   const Divider(height: 1),
                 ],
               ),
             ),
-            if (isMediaGrid)
+            if (isAppsCategory && displayedFiles.isEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+                  child: Column(
+                    children: [
+                      Icon(
+                        activeAppsSub == _AppsSubsection.installedApps
+                            ? Icons.apps_rounded
+                            : Icons.inventory_2_rounded,
+                        size: 32,
+                        color: categoryColor.withValues(alpha: 0.7),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        activeAppsSub == _AppsSubsection.installedApps
+                            ? 'No Installed Apps found on device'
+                            : 'No Packages (.apk, .msi, .exe) found in Downloads or Documents',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary,
+                        ),
+                      ),
+                      if (activeAppsSub == _AppsSubsection.packages) ...[
+                        const SizedBox(height: 6),
+                        TextButton.icon(
+                          onPressed: () => _pickFiles(FileCategory.apps),
+                          icon: const Icon(Icons.folder_rounded, size: 18),
+                          label: const Text('Browse Package File'),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              )
+            else if (isMediaGrid)
               SliverPadding(
                 padding: const EdgeInsets.all(8),
                 sliver: SliverGrid.builder(
@@ -2021,64 +2143,70 @@ class _SendScreenState extends State<SendScreen> with WidgetsBindingObserver {
                     mainAxisSpacing: 6,
                     childAspectRatio: 1,
                   ),
-                  itemCount: _deviceFiles.length,
+                  itemCount: displayedFiles.length,
                   itemBuilder: (context, index) {
-                    return _buildMediaGridTile(_deviceFiles[index], isDark);
+                    return _buildMediaGridTile(displayedFiles[index], isDark);
                   },
                 ),
               )
             else
               SliverList.separated(
-                itemCount: _deviceFiles.length,
+                itemCount: displayedFiles.length,
                 separatorBuilder: (_, _) => const Divider(height: 1, indent: 60),
                 itemBuilder: (context, index) {
-                  final item = _deviceFiles[index];
+                  final item = displayedFiles[index];
                   final selected = _isFileSelected(item);
-                  final itemColor = FileUtils.getFileColor(item.name);
 
-                  return ListTile(
-                    onTap: () => _toggleDeviceFile(item),
-                    dense: true,
-                    leading: Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: itemColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(10),
+                  return Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      onTap: () => _toggleDeviceFile(item),
+                      dense: true,
+                      leading: isAppsCategory
+                          ? _buildAppOrPackageLeading(item, isDark)
+                          : Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: FileUtils.getFileColor(item.name).withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                FileUtils.getFileIcon(item.name),
+                                color: FileUtils.getFileColor(item.name),
+                                size: 20,
+                              ),
+                            ),
+                      title: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: isDark
+                              ? AppColors.darkTextPrimary
+                              : AppColors.lightTextPrimary,
+                        ),
                       ),
-                      child: Icon(
-                        FileUtils.getFileIcon(item.name),
-                        color: itemColor,
-                        size: 20,
+                      subtitle: Text(
+                        isAppsCategory && !item.isInstalledApp
+                            ? '${FileUtils.formatBytes(item.size)} • ${(item.extension ?? '').toUpperCase()} Package'
+                            : FileUtils.formatBytes(item.size),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: isDark
+                              ? AppColors.darkTextMuted
+                              : AppColors.lightTextMuted,
+                        ),
                       ),
-                    ),
-                    title: Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? AppColors.darkTextPrimary
-                            : AppColors.lightTextPrimary,
+                      trailing: Icon(
+                        selected
+                            ? Icons.check_circle_rounded
+                            : Icons.add_circle_outline_rounded,
+                        color: selected ? AppColors.primary : AppColors.lightTextMuted,
+                        size: 22,
                       ),
-                    ),
-                    subtitle: Text(
-                      FileUtils.formatBytes(item.size),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark
-                            ? AppColors.darkTextMuted
-                            : AppColors.lightTextMuted,
-                      ),
-                    ),
-                    trailing: Icon(
-                      selected
-                          ? Icons.check_circle_rounded
-                          : Icons.add_circle_outline_rounded,
-                      color: selected ? AppColors.primary : AppColors.lightTextMuted,
-                      size: 22,
                     ),
                   );
                 },
@@ -2252,6 +2380,223 @@ class _MediaThumbnailViewState extends State<_MediaThumbnailView> {
           color: widget.isVideo ? const Color(0xFFF59E0B) : const Color(0xFF10B981),
           size: 26,
         ),
+      ),
+    );
+  }
+}
+
+Widget _buildAppsSubsectionTab({
+  required String label,
+  required IconData icon,
+  required bool selected,
+  required VoidCallback onTap,
+  required bool isDark,
+}) {
+  return InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(9),
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: selected
+            ? const Color(0xFF14B8A6)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            icon,
+            size: 14,
+            color: selected
+                ? Colors.white
+                : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: selected
+                    ? Colors.white
+                    : (isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Widget _buildAppOrPackageLeading(FileItemModel item, bool isDark) {
+  final ext = (item.extension ?? '').toLowerCase();
+  if (item.isInstalledApp || ext == 'apk') {
+    return _AppIconView(
+      packageName: item.packageName,
+      path: item.path,
+      extension: ext,
+      isDark: isDark,
+    );
+  }
+  return _PackageExtBadge(extension: ext, isDark: isDark);
+}
+
+class _PackageExtBadge extends StatelessWidget {
+  final String extension;
+  final bool isDark;
+
+  const _PackageExtBadge({
+    required this.extension,
+    required this.isDark,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final badgeText = extension.isEmpty ? 'PKG' : extension.toUpperCase();
+    final Color badgeColor;
+    switch (extension) {
+      case 'exe':
+        badgeColor = const Color(0xFF2563EB);
+        break;
+      case 'msi':
+      case 'msix':
+        badgeColor = const Color(0xFF7C3AED);
+        break;
+      case 'dmg':
+      case 'pkg':
+        badgeColor = const Color(0xFF475569);
+        break;
+      default:
+        badgeColor = const Color(0xFF0D9488);
+        break;
+    }
+
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: badgeColor.withValues(alpha: isDark ? 0.22 : 0.12),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: badgeColor.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.install_desktop_rounded, color: badgeColor, size: 16),
+          Text(
+            badgeText.length > 4 ? badgeText.substring(0, 4) : badgeText,
+            style: TextStyle(
+              fontSize: 7.5,
+              fontWeight: FontWeight.w900,
+              color: badgeColor,
+              letterSpacing: 0.2,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppIconView extends StatefulWidget {
+  final String? packageName;
+  final String? path;
+  final String extension;
+  final bool isDark;
+
+  const _AppIconView({
+    required this.packageName,
+    required this.path,
+    required this.extension,
+    required this.isDark,
+  });
+
+  @override
+  State<_AppIconView> createState() => _AppIconViewState();
+}
+
+class _AppIconViewState extends State<_AppIconView> {
+  String? _iconPath;
+
+  String get _cacheKey =>
+      (widget.packageName != null && widget.packageName!.isNotEmpty)
+          ? widget.packageName!
+          : (widget.path ?? '');
+
+  @override
+  void initState() {
+    super.initState();
+    _iconPath = _cacheKey.isNotEmpty
+        ? DeviceFilesService.getCachedAppIconPath(_cacheKey)
+        : null;
+    if (_iconPath == null && _cacheKey.isNotEmpty) {
+      _loadIcon();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _AppIconView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.packageName != widget.packageName || oldWidget.path != widget.path) {
+      _iconPath = _cacheKey.isNotEmpty
+          ? DeviceFilesService.getCachedAppIconPath(_cacheKey)
+          : null;
+      if (_iconPath == null && _cacheKey.isNotEmpty) {
+        _loadIcon();
+      }
+    }
+  }
+
+  Future<void> _loadIcon() async {
+    final loaded = await DeviceFilesService.getAppIconPath(
+      packageName: widget.packageName,
+      path: widget.path,
+    );
+    if (mounted && loaded != null) {
+      setState(() => _iconPath = loaded);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_iconPath != null) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(
+          File(_iconPath!),
+          width: 38,
+          height: 38,
+          fit: BoxFit.cover,
+          cacheWidth: 96,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _fallback(),
+        ),
+      );
+    }
+    return _fallback();
+  }
+
+  Widget _fallback() {
+    return Container(
+      width: 38,
+      height: 38,
+      decoration: BoxDecoration(
+        color: const Color(0xFF14B8A6).withValues(alpha: widget.isDark ? 0.22 : 0.12),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: const Icon(
+        Icons.apps_rounded,
+        color: Color(0xFF14B8A6),
+        size: 20,
       ),
     );
   }

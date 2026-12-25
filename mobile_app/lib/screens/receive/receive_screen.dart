@@ -10,8 +10,10 @@ import '../../core/utils/device_utils.dart';
 import '../../core/utils/file_utils.dart';
 import '../../models/history_record_model.dart';
 import '../../models/transfer_state.dart';
+import '../../services/device_files_service.dart';
 import '../../services/local_storage_service.dart';
 import '../../services/webrtc_service.dart';
+import '../../widgets/maintenance_banner.dart';
 import '../../widgets/status_badge.dart';
 import '../../widgets/transfer_progress_card.dart';
 
@@ -19,14 +21,20 @@ class ReceiveScreen extends StatefulWidget {
   final ValueNotifier<String?>? incomingCodeNotifier;
   final ValueNotifier<int>? endSessionSignal;
   final VoidCallback? onConnectStarting;
+  final VoidCallback? onNavigateHome;
   final ApiService? apiService;
+  final bool isMaintenanceBlocked;
+  final String? maintenanceMessage;
 
   const ReceiveScreen({
     super.key,
     this.incomingCodeNotifier,
     this.endSessionSignal,
     this.onConnectStarting,
+    this.onNavigateHome,
     this.apiService,
+    this.isMaintenanceBlocked = false,
+    this.maintenanceMessage,
   });
 
   @override
@@ -538,9 +546,32 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
     }
   }
 
+  Future<void> _openReceivedFile(HistoryRecordModel record) async {
+    final res = await DeviceFilesService.openFile(
+      path: record.filePath,
+      contentUri: record.contentUri,
+    );
+    if (!res.opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message ?? 'Unable to open "${record.fileName}"'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (widget.isMaintenanceBlocked) {
+      return MaintenanceBanner(
+        modeLabel: 'Receive Files',
+        message: widget.maintenanceMessage,
+        onGoHome: widget.onNavigateHome,
+      );
+    }
 
     return SafeArea(
       bottom: false,
@@ -937,36 +968,40 @@ class _ReceiveScreenState extends State<ReceiveScreen> {
                     ),
                     const SizedBox(height: 10),
                     ..._receivedFiles.map(
-                      (rec) => ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(
-                            color: AppColors.successContainer,
-                            borderRadius: BorderRadius.circular(10),
+                      (rec) => Material(
+                        type: MaterialType.transparency,
+                        child: ListTile(
+                          dense: true,
+                          onTap: () => _openReceivedFile(rec),
+                          contentPadding: EdgeInsets.zero,
+                          leading: Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: AppColors.successContainer,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              FileUtils.getFileIcon(rec.fileName),
+                              color: AppColors.successDark,
+                              size: 20,
+                            ),
                           ),
-                          child: Icon(
-                            FileUtils.getFileIcon(rec.fileName),
+                          title: Text(
+                            rec.fileName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${FileUtils.formatBytes(rec.fileSize)} • Saved to Downloads/DropLink (Tap to open)',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          trailing: const Icon(
+                            Icons.open_in_new_rounded,
                             color: AppColors.successDark,
-                            size: 20,
+                            size: 19,
                           ),
-                        ),
-                        title: Text(
-                          rec.fileName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${FileUtils.formatBytes(rec.fileSize)} • Saved to DropLink',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        trailing: const Icon(
-                          Icons.check_circle_rounded,
-                          color: AppColors.successDark,
-                          size: 20,
                         ),
                       ),
                     ),

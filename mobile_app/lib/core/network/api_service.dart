@@ -84,6 +84,41 @@ class BulkJoinResult {
   });
 }
 
+class SystemStatusResult {
+  final bool aiEnabled;
+  final bool maintenanceAll;
+  final bool maintenanceSend;
+  final bool maintenanceReceive;
+  final bool maintenanceBulk;
+  final String maintenanceMessage;
+
+  const SystemStatusResult({
+    this.aiEnabled = true,
+    this.maintenanceAll = false,
+    this.maintenanceSend = false,
+    this.maintenanceReceive = false,
+    this.maintenanceBulk = false,
+    this.maintenanceMessage =
+        'This DropLink module is temporarily under maintenance by the administrator.',
+  });
+
+  factory SystemStatusResult.fromJson(Map<String, dynamic> json) {
+    final maint = json['maintenance'] as Map<String, dynamic>? ?? {};
+    final all = maint['all'] == true;
+    final msg = maint['message']?.toString().trim() ?? '';
+    return SystemStatusResult(
+      aiEnabled: json['aiEnabled'] != false,
+      maintenanceAll: all,
+      maintenanceSend: all || maint['send'] == true,
+      maintenanceReceive: all || maint['receive'] == true,
+      maintenanceBulk: all || maint['bulk'] == true,
+      maintenanceMessage: msg.isNotEmpty
+          ? msg
+          : 'This DropLink module is temporarily under maintenance by the administrator.',
+    );
+  }
+}
+
 class ApiService {
   final http.Client _client;
   final String _baseUrl;
@@ -419,5 +454,18 @@ class ApiService {
     }
 
     throw Exception(decoded['message']?.toString() ?? 'Failed to get AI response');
+  }
+
+  /// Fetches live admin-controlled AI and maintenance switches (`GET /api/v1/system/status`).
+  Future<SystemStatusResult> fetchSystemStatus() async {
+    final uri = Uri.parse('$_baseUrl${ApiConfig.systemStatusEndpoint}');
+    final response = await _client.get(uri).timeout(const Duration(seconds: 8));
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+      if (decoded['success'] == true && decoded['data'] is Map<String, dynamic>) {
+        return SystemStatusResult.fromJson(decoded['data'] as Map<String, dynamic>);
+      }
+    }
+    return const SystemStatusResult();
   }
 }

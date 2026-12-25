@@ -28,7 +28,29 @@ class FileUtils {
   ];
 
   static const List<String> appExtensions = [
-    'apk', 'xapk', 'apks'
+    'apk',
+    'xapk',
+    'apks',
+    'apkm',
+    'msi',
+    'exe',
+    'msix',
+    'dmg',
+    'pkg',
+    'deb',
+    'rpm',
+    'appimage',
+  ];
+
+  static const List<String> desktopPackageExtensions = [
+    'msi',
+    'exe',
+    'msix',
+    'dmg',
+    'pkg',
+    'deb',
+    'rpm',
+    'appimage',
   ];
 
   static List<String>? getExtensionsForCategory(FileCategory category) {
@@ -76,7 +98,7 @@ class FileUtils {
       case FileCategory.music:
         return Icons.music_note_rounded;
       case FileCategory.apps:
-        return Icons.android_rounded;
+        return Icons.apps_rounded;
       case FileCategory.all:
         return Icons.folder_open_rounded;
     }
@@ -115,6 +137,12 @@ class FileUtils {
   static IconData getFileIcon(String? filename) {
     if (filename == null || filename.isEmpty) return Icons.insert_drive_file_rounded;
     final ext = filename.split('.').last.toLowerCase();
+    if (desktopPackageExtensions.contains(ext)) {
+      return Icons.install_desktop_rounded;
+    }
+    if (ext == 'apk' || ext == 'xapk' || ext == 'apks' || ext == 'apkm') {
+      return Icons.inventory_2_rounded;
+    }
     final category = getCategoryFromExtension(ext);
     return getCategoryIcon(category);
   }

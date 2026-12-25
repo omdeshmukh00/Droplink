@@ -17,6 +17,7 @@ import '../../services/local_storage_service.dart';
 import '../../services/webrtc_service.dart';
 import '../../widgets/file_card.dart';
 import '../../widgets/file_category_sheet.dart';
+import '../../widgets/maintenance_banner.dart';
 import '../../widgets/transfer_progress_card.dart';
 
 enum BulkMode {
@@ -38,12 +39,18 @@ class _BulkParticipantInfo {
 
 class BulkScreen extends StatefulWidget {
   final ValueNotifier<String?>? incomingBulkCodeNotifier;
+  final VoidCallback? onNavigateHome;
   final ApiService? apiService;
+  final bool isMaintenanceBlocked;
+  final String? maintenanceMessage;
 
   const BulkScreen({
     super.key,
     this.incomingBulkCodeNotifier,
+    this.onNavigateHome,
     this.apiService,
+    this.isMaintenanceBlocked = false,
+    this.maintenanceMessage,
   });
 
   @override
@@ -424,6 +431,21 @@ class _BulkScreenState extends State<BulkScreen> {
     });
   }
 
+  Future<void> _openReceivedFile(HistoryRecordModel record) async {
+    final res = await DeviceFilesService.openFile(
+      path: record.filePath,
+      contentUri: record.contentUri,
+    );
+    if (!res.opened && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message ?? 'Unable to open "${record.fileName}"'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
   Future<void> _deleteAllReceivedFiles() async {
     final copy = List<HistoryRecordModel>.from(_receivedFiles);
     for (final rec in copy) {
@@ -757,6 +779,14 @@ class _BulkScreenState extends State<BulkScreen> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    if (widget.isMaintenanceBlocked) {
+      return MaintenanceBanner(
+        modeLabel: 'Bulk Transfer',
+        message: widget.maintenanceMessage,
+        onGoHome: widget.onNavigateHome,
+      );
+    }
 
     return SafeArea(
       bottom: false,
@@ -1302,46 +1332,59 @@ class _BulkScreenState extends State<BulkScreen> {
                     final rec = _receivedFiles[index];
                     return Row(
                       children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: AppColors.bulk.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            FileUtils.getFileIcon(rec.fileName),
-                            color: FileUtils.getFileColor(rec.fileName),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                rec.fileName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: isDark
-                                      ? AppColors.darkTextPrimary
-                                      : AppColors.lightTextPrimary,
-                                ),
+                          child: InkWell(
+                            onTap: () => _openReceivedFile(rec),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: AppColors.bulk.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Icon(
+                                      FileUtils.getFileIcon(rec.fileName),
+                                      color: FileUtils.getFileColor(rec.fileName),
+                                      size: 20,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          rec.fileName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                            color: isDark
+                                                ? AppColors.darkTextPrimary
+                                                : AppColors.lightTextPrimary,
+                                          ),
+                                        ),
+                                        Text(
+                                          'From: ${rec.participantName ?? 'Participant'} • ${FileUtils.formatBytes(rec.fileSize)} • Tap to open',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: isDark
+                                                ? AppColors.darkTextMuted
+                                                : AppColors.lightTextMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                'From: ${rec.participantName ?? 'Participant'} • ${FileUtils.formatBytes(rec.fileSize)}',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: isDark
-                                      ? AppColors.darkTextMuted
-                                      : AppColors.lightTextMuted,
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                         IconButton(

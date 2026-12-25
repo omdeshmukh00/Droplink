@@ -6,13 +6,18 @@ import 'package:http/testing.dart';
 import 'package:mobile_app/core/network/api_service.dart';
 import 'package:mobile_app/core/network/socket_service.dart';
 import 'package:mobile_app/core/theme/theme_controller.dart';
+import 'package:mobile_app/core/utils/file_utils.dart';
 import 'package:mobile_app/main.dart';
 import 'package:mobile_app/models/file_item_model.dart';
+import 'package:mobile_app/models/history_record_model.dart';
 import 'package:mobile_app/screens/bulk/bulk_screen.dart';
 import 'package:mobile_app/screens/home/home_screen.dart';
 import 'package:mobile_app/screens/main_navigation_screen.dart';
 import 'package:mobile_app/screens/receive/receive_screen.dart';
+import 'package:mobile_app/screens/saved/saved_screen.dart';
 import 'package:mobile_app/screens/send/send_screen.dart';
+import 'package:mobile_app/services/device_files_service.dart';
+import 'package:mobile_app/services/local_storage_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -499,5 +504,148 @@ void main() {
       find.text('DropLink transfers files directly via WebRTC P2P without login.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('SendScreen Apps tab separates Installed Apps and Packages without Android bot icons',
+      (WidgetTester tester) async {
+    DeviceFilesService.setCachedCategoryFilesForTest(FileCategory.apps, [
+      FileItemModel(
+        id: 'app1',
+        name: 'WhatsApp.apk',
+        path: '/data/app/com.whatsapp/base.apk',
+        size: 42000000,
+        extension: 'apk',
+        isInstalledApp: true,
+        packageName: 'com.whatsapp',
+      ),
+      FileItemModel(
+        id: 'pkg1',
+        name: 'droplink_setup.msi',
+        path: '/storage/emulated/0/Download/droplink_setup.msi',
+        size: 12500000,
+        extension: 'msi',
+        isInstalledApp: false,
+      ),
+      FileItemModel(
+        id: 'pkg2',
+        name: 'tool_installer.exe',
+        path: '/storage/emulated/0/Download/tool_installer.exe',
+        size: 8400000,
+        extension: 'exe',
+        isInstalledApp: false,
+      ),
+    ]);
+    addTearDown(DeviceFilesService.clearCache);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SendScreen(overrideHasFilesPermission: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to Apps category chip
+    await tester.tap(find.text('Apps'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Installed Apps (1)'), findsOneWidget);
+    expect(find.text('Packages (2)'), findsOneWidget);
+    expect(find.text('WhatsApp.apk'), findsOneWidget);
+    expect(find.text('droplink_setup.msi'), findsNothing);
+
+    // Ensure no generic Android bot icon is shown anywhere in Apps section
+    expect(find.byIcon(Icons.android_rounded), findsNothing);
+
+    // Switch to Packages subsection
+    await tester.tap(find.text('Packages (2)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('droplink_setup.msi'), findsOneWidget);
+    expect(find.text('tool_installer.exe'), findsOneWidget);
+    expect(find.text('MSI'), findsOneWidget);
+    expect(find.text('EXE'), findsOneWidget);
+  });
+
+  testWidgets('SavedScreen updates live via historyVersion and opens tapped file',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SavedScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('No Direct Transfers Yet'), findsOneWidget);
+
+    await LocalStorageService.addHistoryRecord(
+      HistoryRecordModel(
+        id: 'rec_test_pdf',
+        fileName: 'lecture_notes.pdf',
+        filePath: '/storage/emulated/0/Download/DropLink/Sender-Receiver/lecture_notes.pdf',
+        fileSize: 102400,
+        timestamp: DateTime(2026, 12, 25, 22, 30),
+        isSent: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('lecture_notes.pdf'), findsOneWidget);
+    await tester.tap(find.text('lecture_notes.pdf'));
+    await tester.pumpAndSettle();
+
+    // Non-Android test runner shows friendly message when native opener isn't available
+    expect(find.text('Opening files is only supported on Android'), findsOneWidget);
+  });
+
+  testWidgets('MainNavigationScreen enforces admin AI disable and maintenance switches',
+      (WidgetTester tester) async {
+    final mockClient = MockClient((request) async {
+      if (request.url.path == '/api/v1/system/status') {
+        return http.Response(
+          jsonEncode({
+            'success': true,
+            'data': {
+              'aiEnabled': false,
+              'maintenance': {
+                'all': false,
+                'send': true,
+                'receive': false,
+                'bulk': false,
+                'message': 'Send server upgrade underway.',
+              },
+            },
+          }),
+          200,
+        );
+      }
+      return http.Response(jsonEncode({'success': false}), 404);
+    });
+
+    final apiService = ApiService(client: mockClient, baseUrl: 'http://mock-backend');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainNavigationScreen(apiService: apiService),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Ask AI button should be hidden when aiEnabled == false
+    expect(find.byKey(const Key('ask_ai_button')), findsNothing);
+
+    // Navigate to Send tab -> Maintenance Banner must appear with custom message
+    await tester.tap(find.byIcon(Icons.upload_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('MAINTENANCE MODE ACTIVE'), findsOneWidget);
+    expect(find.text('Send Files is Temporarily Disabled'), findsOneWidget);
+    expect(find.text('Send server upgrade underway.'), findsOneWidget);
+
+    // Navigate to Receive tab -> still functional (receive maintenance is false)
+    await tester.tap(find.byIcon(Icons.download_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Connect to Transfer'), findsOneWidget);
   });
 }

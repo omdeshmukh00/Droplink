@@ -27,8 +27,7 @@ class FilePickerService {
           allowedExtensions = FileUtils.documentExtensions;
           break;
         case FileCategory.apps:
-          pickerType = FileType.custom;
-          allowedExtensions = FileUtils.appExtensions;
+          pickerType = FileType.any;
           break;
         case FileCategory.all:
           pickerType = FileType.any;

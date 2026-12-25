@@ -1,14 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/utils/file_utils.dart';
 import '../models/history_record_model.dart';
+import 'device_files_service.dart';
 
 class LocalStorageService {
   static const String _historyPrefKey = 'droplink_local_history';
+  static final ValueNotifier<int> historyVersion = ValueNotifier<int>(0);
 
   // Base directory on device
   static Future<Directory> _getBaseDirectory() async {
@@ -51,7 +53,21 @@ class LocalStorageService {
     return dir;
   }
 
-  /// Saves received file bytes directly to the filesystem and saves history metadata.
+  static String _buildPublicSubDir({
+    required bool isBulk,
+    String? bulkCode,
+    String? participantName,
+  }) {
+    if (isBulk && bulkCode != null) {
+      final cleanCode = FileUtils.sanitizePathSegment(bulkCode);
+      final dateStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final cleanParticipant = FileUtils.sanitizePathSegment(participantName ?? 'Participant');
+      return 'DropLink/Bulk/$cleanCode-$dateStr/$cleanParticipant';
+    }
+    return 'DropLink';
+  }
+
+  /// Saves received file bytes directly to the filesystem (including public Downloads/DropLink via MediaStore on Android) and saves history metadata.
   static Future<HistoryRecordModel> saveReceivedFile({
     required String fileName,
     required Uint8List bytes,
@@ -60,39 +76,24 @@ class LocalStorageService {
     String? participantName,
   }) async {
     final cleanFileName = FileUtils.sanitizeFilename(fileName);
-    Directory targetDir;
+    final tempDir = await getTemporaryDirectory();
+    final stagingFile = File(
+      '${tempDir.path}/dl_stage_${DateTime.now().millisecondsSinceEpoch}_$cleanFileName',
+    );
+    await stagingFile.writeAsBytes(bytes, flush: true);
 
-    if (isBulk && bulkCode != null) {
-      targetDir = await getBulkStorageDirectory(
-        bulkCode: bulkCode,
-        date: DateTime.now(),
-        participant: participantName ?? 'Unknown',
-      );
-    } else {
-      targetDir = await getDirectStorageDirectory();
-    }
-
-    final filePath = '${targetDir.path}/$cleanFileName';
-    final file = File(filePath);
-    await file.writeAsBytes(bytes, flush: true);
-
-    final record = HistoryRecordModel(
-      id: 'rec_${DateTime.now().millisecondsSinceEpoch}_${cleanFileName.hashCode.abs()}',
+    return saveReceivedFileFromPath(
       fileName: cleanFileName,
-      filePath: filePath,
+      sourcePath: stagingFile.path,
       fileSize: bytes.length,
-      timestamp: DateTime.now(),
-      isSent: false,
       isBulk: isBulk,
       bulkCode: bulkCode,
       participantName: participantName,
     );
-
-    await addHistoryRecord(record);
-    return record;
   }
 
-  /// Moves/copies a streamed temp file into direct or bulk storage directory and saves history metadata.
+  /// Moves/copies a streamed temp file into public Downloads/DropLink (via Android MediaStore)
+  /// with app-storage fallback, and saves history metadata.
   static Future<HistoryRecordModel> saveReceivedFileFromPath({
     required String fileName,
     required String sourcePath,
@@ -101,56 +102,78 @@ class LocalStorageService {
     String? bulkCode,
     String? participantName,
   }) async {
-    final cleanFileName = FileUtils.sanitizeFilename(fileName);
-    final Directory targetDir;
-    if (isBulk && bulkCode != null) {
-      targetDir = await getBulkStorageDirectory(
-        bulkCode: bulkCode,
-        date: DateTime.now(),
-        participant: participantName ?? 'Participant',
-      );
-    } else {
-      targetDir = await getDirectStorageDirectory();
-    }
-    final destPath = '${targetDir.path}/$cleanFileName';
+    var cleanFileName = FileUtils.sanitizeFilename(fileName);
+    String savedPath = '';
+    String? contentUri;
 
     final sourceFile = File(sourcePath);
+    if (Platform.isAndroid && await sourceFile.exists()) {
+      final subDir = _buildPublicSubDir(
+        isBulk: isBulk,
+        bulkCode: bulkCode,
+        participantName: participantName,
+      );
+      final exported = await DeviceFilesService.saveToPublicDownloads(
+        sourcePath: sourcePath,
+        fileName: cleanFileName,
+        subDir: subDir,
+      );
+      if (exported != null) {
+        final pubPath = exported['path'] ?? '';
+        final pubUri = exported['contentUri'] ?? '';
+        final pubName = exported['fileName'] ?? '';
+        if (pubName.isNotEmpty) {
+          cleanFileName = pubName;
+        }
+        if (pubUri.isNotEmpty) {
+          contentUri = pubUri;
+        }
+        if (pubPath.isNotEmpty) {
+          savedPath = pubPath;
+        }
+      }
+    }
+
+    // Fallback or mirror into app storage only if public Downloads path wasn't resolved
+    if (savedPath.isEmpty && (contentUri == null || contentUri.isEmpty)) {
+      final Directory targetDir;
+      if (isBulk && bulkCode != null) {
+        targetDir = await getBulkStorageDirectory(
+          bulkCode: bulkCode,
+          date: DateTime.now(),
+          participant: participantName ?? 'Participant',
+        );
+      } else {
+        targetDir = await getDirectStorageDirectory();
+      }
+      final destPath = '${targetDir.path}/$cleanFileName';
+      if (await sourceFile.exists()) {
+        await sourceFile.copy(destPath);
+      }
+      savedPath = destPath;
+    }
+
     if (await sourceFile.exists()) {
-      await sourceFile.copy(destPath);
       try {
         await sourceFile.delete();
       } catch (_) {}
     }
 
-    // Also mirror into public Downloads/DropLink if storage access permits
-    if (Platform.isAndroid) {
-      try {
-        final subFolder = isBulk && bulkCode != null
-            ? 'DropLink/Bulk/${FileUtils.sanitizePathSegment(bulkCode)}'
-            : 'DropLink';
-        final publicDir = Directory('/storage/emulated/0/Download/$subFolder');
-        if (!await publicDir.exists()) {
-          await publicDir.create(recursive: true);
-        }
-        await File(destPath).copy('${publicDir.path}/$cleanFileName');
-      } catch (_) {
-        // Ignore if scoped storage denies direct Download write
-      }
-    }
-
     final record = HistoryRecordModel(
       id: 'rec_${DateTime.now().millisecondsSinceEpoch}_${cleanFileName.hashCode.abs()}',
       fileName: cleanFileName,
-      filePath: destPath,
+      filePath: savedPath,
       fileSize: fileSize,
       timestamp: DateTime.now(),
       isSent: false,
       isBulk: isBulk,
       bulkCode: bulkCode,
       participantName: participantName,
+      contentUri: contentUri,
     );
 
     await addHistoryRecord(record);
+    DeviceFilesService.clearCache();
     return record;
   }
 
@@ -162,6 +185,7 @@ class LocalStorageService {
       records.insert(0, record);
       final jsonList = records.map((r) => r.toJson()).toList();
       await prefs.setString(_historyPrefKey, jsonEncode(jsonList));
+      historyVersion.value++;
     } catch (_) {
       // Best-effort metadata persistence
     }
@@ -192,17 +216,25 @@ class LocalStorageService {
       final toRemove = records.where((r) => r.id == id).toList();
 
       for (final rec in toRemove) {
+        var deletedDisk = false;
         if (rec.filePath.isNotEmpty) {
-          final file = File(rec.filePath);
-          if (await file.exists()) {
-            await file.delete();
-          }
+          try {
+            final file = File(rec.filePath);
+            if (await file.exists()) {
+              await file.delete();
+              deletedDisk = true;
+            }
+          } catch (_) {}
+        }
+        if (!deletedDisk && rec.contentUri != null && rec.contentUri!.isNotEmpty) {
+          await DeviceFilesService.deleteContentUri(rec.contentUri);
         }
       }
 
       records.removeWhere((r) => r.id == id);
       final jsonList = records.map((r) => r.toJson()).toList();
       await prefs.setString(_historyPrefKey, jsonEncode(jsonList));
+      historyVersion.value++;
     } catch (_) {
       // Best-effort deletion
     }
@@ -217,13 +249,18 @@ class LocalStorageService {
       final remaining = <HistoryRecordModel>[];
       for (final r in records) {
         if (isBulk == null || r.isBulk == isBulk) {
+          var deletedDisk = false;
           if (r.filePath.isNotEmpty) {
             final f = File(r.filePath);
             if (await f.exists()) {
               try {
                 await f.delete();
+                deletedDisk = true;
               } catch (_) {}
             }
+          }
+          if (!deletedDisk && r.contentUri != null && r.contentUri!.isNotEmpty) {
+            await DeviceFilesService.deleteContentUri(r.contentUri);
           }
         } else {
           remaining.add(r);
@@ -232,6 +269,7 @@ class LocalStorageService {
 
       final jsonList = remaining.map((r) => r.toJson()).toList();
       await prefs.setString(_historyPrefKey, jsonEncode(jsonList));
+      historyVersion.value++;
     } catch (_) {
       // Best-effort
     }

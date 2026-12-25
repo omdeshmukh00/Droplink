@@ -11,6 +11,7 @@ class ApiConfig {
   static const String verifyShareIdEndpoint = '/api/v1/transfers/verify';
   static const String bulkSessionsEndpoint = '/api/v1/bulk/sessions';
   static const String aiChatEndpoint = '/api/v1/ai/chat';
+  static const String systemStatusEndpoint = '/api/v1/system/status';
 
   /// Normalizes a Share/Bulk ID or URL (e.g. `https://droplink-indol.vercel.app/receive?code=QELUNPWUH`,
   /// `https://droplink-indol.vercel.app/bulk?code=134495949`, or `134 495 949`)

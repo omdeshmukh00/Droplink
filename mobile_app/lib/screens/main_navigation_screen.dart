@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../core/config/api_config.dart';
 import '../core/network/api_service.dart';
+import '../core/network/socket_service.dart';
 import '../core/theme/theme_controller.dart';
 import '../models/file_item_model.dart';
 import '../services/device_files_service.dart';
@@ -43,6 +44,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final ValueNotifier<int> _endSendSessionSignal = ValueNotifier<int>(0);
   final ValueNotifier<int> _endReceiveSessionSignal = ValueNotifier<int>(0);
   final List<AiChatEntry> _aiChatHistory = [];
+  late final ApiService _apiService = widget.apiService ?? ApiService();
+  SystemStatusResult _systemStatus = const SystemStatusResult();
+  bool _socketStatusListenerAttached = false;
 
   StreamSubscription<Uri>? _linkSub;
 
@@ -53,11 +57,50 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         widget.incomingSharedFilesNotifier ?? ValueNotifier<List<FileItemModel>>([]);
     _initDeepLinks();
     _initShareIntents();
+    SocketService.instance.isConnectedNotifier.addListener(_onSocketConnectionChanged);
+    _attachSystemStatusSocketListener();
+    unawaited(_refreshSystemStatus());
+  }
+
+  void _onSocketConnectionChanged() {
+    if (SocketService.instance.isConnectedNotifier.value) {
+      _attachSystemStatusSocketListener();
+    }
+  }
+
+  void _attachSystemStatusSocketListener() {
+    if (_socketStatusListenerAttached) return;
+    final sock = SocketService.instance.activeSocket;
+    if (sock == null) return;
+    _socketStatusListenerAttached = true;
+    sock.on('system-config-updated', _handleSystemConfigSocketUpdate);
+  }
+
+  void _handleSystemConfigSocketUpdate(dynamic payload) {
+    if (!mounted || payload is! Map) return;
+    final normalized = Map<String, dynamic>.from(payload);
+    setState(() {
+      _systemStatus = SystemStatusResult.fromJson(normalized);
+    });
+  }
+
+  Future<void> _refreshSystemStatus() async {
+    try {
+      final fetched = await _apiService.fetchSystemStatus();
+      if (!mounted) return;
+      setState(() {
+        _systemStatus = fetched;
+      });
+    } catch (_) {
+      // Keep default/last known config if backend is unreachable.
+    }
   }
 
   @override
   void dispose() {
     _linkSub?.cancel();
+    SocketService.instance.isConnectedNotifier.removeListener(_onSocketConnectionChanged);
+    SocketService.instance.activeSocket?.off('system-config-updated', _handleSystemConfigSocketUpdate);
     if (widget.incomingSharedFilesNotifier == null) {
       _incomingSharedFilesNotifier.dispose();
     }
@@ -135,6 +178,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     setState(() {
       _currentIndex = index;
     });
+    unawaited(_refreshSystemStatus());
   }
 
   static const List<String> _tabNames = ['Home', 'Send', 'Receive', 'Bulk', 'Saved'];
@@ -161,17 +205,29 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         incomingSharedFilesNotifier: _incomingSharedFilesNotifier,
         endSessionSignal: _endSendSessionSignal,
         onSessionStarting: () => _endReceiveSessionSignal.value++,
+        onNavigateHome: () => _onTabSelected(0),
         apiService: widget.apiService,
+        isMaintenanceBlocked:
+            _systemStatus.maintenanceAll || _systemStatus.maintenanceSend,
+        maintenanceMessage: _systemStatus.maintenanceMessage,
       ),
       ReceiveScreen(
         incomingCodeNotifier: _incomingReceiveCodeNotifier,
         endSessionSignal: _endReceiveSessionSignal,
         onConnectStarting: () => _endSendSessionSignal.value++,
+        onNavigateHome: () => _onTabSelected(0),
         apiService: widget.apiService,
+        isMaintenanceBlocked:
+            _systemStatus.maintenanceAll || _systemStatus.maintenanceReceive,
+        maintenanceMessage: _systemStatus.maintenanceMessage,
       ),
       BulkScreen(
         incomingBulkCodeNotifier: _incomingBulkCodeNotifier,
+        onNavigateHome: () => _onTabSelected(0),
         apiService: widget.apiService,
+        isMaintenanceBlocked:
+            _systemStatus.maintenanceAll || _systemStatus.maintenanceBulk,
+        maintenanceMessage: _systemStatus.maintenanceMessage,
       ),
       const SavedScreen(),
     ];
@@ -180,7 +236,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       extendBody: true,
       appBar: DropLinkAppBar(
         themeController: widget.themeController,
-        onOpenAiChat: _openAiChatbot,
+        onOpenAiChat: _systemStatus.aiEnabled ? _openAiChatbot : null,
       ),
       body: IndexedStack(
         index: _currentIndex,

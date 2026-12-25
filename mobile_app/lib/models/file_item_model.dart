@@ -15,6 +15,11 @@ class FileItemModel {
   final int bytesTransferred;
   final TransferItemStatus status;
   final String? error;
+  final bool? _installedAppFlag;
+  final String? packageName;
+
+  bool get isInstalledApp =>
+      _installedAppFlag ?? (path != null && path!.startsWith('/data/app'));
 
   FileItemModel({
     required this.id,
@@ -26,7 +31,9 @@ class FileItemModel {
     this.bytesTransferred = 0,
     this.status = TransferItemStatus.pending,
     this.error,
-  });
+    bool isInstalledApp = false,
+    this.packageName,
+  }) : _installedAppFlag = isInstalledApp;
 
   FileItemModel copyWith({
     String? id,
@@ -38,6 +45,8 @@ class FileItemModel {
     int? bytesTransferred,
     TransferItemStatus? status,
     String? error,
+    bool? isInstalledApp,
+    String? packageName,
   }) {
     return FileItemModel(
       id: id ?? this.id,
@@ -49,6 +58,8 @@ class FileItemModel {
       bytesTransferred: bytesTransferred ?? this.bytesTransferred,
       status: status ?? this.status,
       error: error ?? this.error,
+      isInstalledApp: isInstalledApp ?? this.isInstalledApp,
+      packageName: packageName ?? this.packageName,
     );
   }
 }

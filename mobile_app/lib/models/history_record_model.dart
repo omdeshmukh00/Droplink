@@ -8,6 +8,7 @@ class HistoryRecordModel {
   final bool isBulk;
   final String? bulkCode;
   final String? participantName;
+  final String? contentUri;
 
   HistoryRecordModel({
     required this.id,
@@ -19,6 +20,7 @@ class HistoryRecordModel {
     this.isBulk = false,
     this.bulkCode,
     this.participantName,
+    this.contentUri,
   });
 
   Map<String, dynamic> toJson() {
@@ -32,6 +34,7 @@ class HistoryRecordModel {
       'isBulk': isBulk,
       'bulkCode': bulkCode,
       'participantName': participantName,
+      if (contentUri != null) 'contentUri': contentUri,
     };
   }
 
@@ -48,6 +51,7 @@ class HistoryRecordModel {
       isBulk: json['isBulk'] == true,
       bulkCode: json['bulkCode'] as String?,
       participantName: json['participantName'] as String?,
+      contentUri: json['contentUri'] as String?,
     );
   }
 }
