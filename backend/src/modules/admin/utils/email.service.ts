@@ -8,15 +8,51 @@ export interface SendMailResult {
 }
 
 export class SmtpEmailService {
-  private createTransporter(): Transporter | null {
-    const user = (env.SMTP_USER || '').trim();
-    const pass = (env.SMTP_PASS || '').trim();
+  private stripWrappingQuotes(value: string | undefined): string {
+    let cleaned = (value || '').trim();
+    cleaned = cleaned.replace(/^\\"+|\\"+$/g, '');
+    while (
+      (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+      (cleaned.startsWith("'") && cleaned.endsWith("'"))
+    ) {
+      cleaned = cleaned.slice(1, -1).trim();
+    }
+    return cleaned;
+  }
+
+  public resolveFromAddress(
+    smtpUser: string,
+    rawFromOverride?: string
+  ): { name: string; address: string } {
+    const cleanUser = this.stripWrappingQuotes(smtpUser);
+    const rawFrom = this.stripWrappingQuotes(rawFromOverride ?? env.SMTP_FROM);
+    if (!rawFrom) {
+      return { name: 'DropLink Admin', address: cleanUser };
+    }
+
+    const angleMatch = rawFrom.match(/^([^<>]*?)\s*<([^<>@\s]+@[^<>@\s]+\.[^<>@\s]+)>$/);
+    if (angleMatch) {
+      const displayName = this.stripWrappingQuotes(angleMatch[1]).trim() || 'DropLink Admin';
+      const emailAddr = this.stripWrappingQuotes(angleMatch[2]).trim();
+      return { name: displayName, address: emailAddr };
+    }
+
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawFrom)) {
+      return { name: 'DropLink Admin', address: rawFrom };
+    }
+
+    return { name: 'DropLink Admin', address: cleanUser };
+  }
+
+  private createTransporter(): { transporter: Transporter; user: string } | null {
+    const user = this.stripWrappingQuotes(env.SMTP_USER);
+    const pass = this.stripWrappingQuotes(env.SMTP_PASS);
     if (!user || !pass) {
       return null;
     }
 
-    return nodemailer.createTransport({
-      host: env.SMTP_HOST || 'smtp.gmail.com',
+    const transporter = nodemailer.createTransport({
+      host: this.stripWrappingQuotes(env.SMTP_HOST) || 'smtp.gmail.com',
       port: env.SMTP_PORT || 465,
       secure: env.SMTP_SECURE !== false,
       auth: {
@@ -24,10 +60,14 @@ export class SmtpEmailService {
         pass,
       },
     });
+    return { transporter, user };
   }
 
   public isConfigured(): boolean {
-    return Boolean((env.SMTP_USER || '').trim() && (env.SMTP_PASS || '').trim());
+    return Boolean(
+      this.stripWrappingQuotes(env.SMTP_USER) &&
+        this.stripWrappingQuotes(env.SMTP_PASS)
+    );
   }
 
   public async sendOtpEmail(
@@ -35,15 +75,15 @@ export class SmtpEmailService {
     otp: string,
     purpose: 'LOGIN' | 'RESET_PASSWORD'
   ): Promise<SendMailResult> {
-    const transporter = this.createTransporter();
-    if (!transporter) {
+    const created = this.createTransporter();
+    if (!created) {
       return {
         sent: false,
         errorMessage: 'Gmail SMTP credentials (SMTP_USER / SMTP_PASS) are not configured on the server.',
       };
     }
 
-    const fromAddress = (env.SMTP_FROM || '').trim() || `DropLink Admin <${env.SMTP_USER}>`;
+    const fromAddress = this.resolveFromAddress(created.user);
     const subject =
       purpose === 'RESET_PASSWORD'
         ? 'DropLink Admin - Password Reset OTP'
@@ -69,7 +109,7 @@ export class SmtpEmailService {
     `;
 
     try {
-      await transporter.sendMail({
+      await created.transporter.sendMail({
         from: fromAddress,
         to: toEmail,
         subject,
@@ -93,15 +133,15 @@ export class SmtpEmailService {
     invitedBy: string;
     acceptUrl: string;
   }): Promise<SendMailResult> {
-    const transporter = this.createTransporter();
-    if (!transporter) {
+    const created = this.createTransporter();
+    if (!created) {
       return {
         sent: false,
         errorMessage: 'Gmail SMTP credentials (SMTP_USER / SMTP_PASS) are not configured on the server.',
       };
     }
 
-    const fromAddress = (env.SMTP_FROM || '').trim() || `DropLink Admin <${env.SMTP_USER}>`;
+    const fromAddress = this.resolveFromAddress(created.user);
     const subject = `You're invited as ${params.role} on DropLink Admin`;
 
     const html = `
@@ -128,7 +168,7 @@ export class SmtpEmailService {
     `;
 
     try {
-      await transporter.sendMail({
+      await created.transporter.sendMail({
         from: fromAddress,
         to: params.toEmail,
         subject,

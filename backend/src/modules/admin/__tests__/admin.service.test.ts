@@ -9,7 +9,7 @@ import {
 } from '../utils/totp.util';
 import { AdminService, AdminAuthError } from '../admin.service';
 import type { AdminRepository, AdminUserRecord } from '../admin.repository';
-import type { SmtpEmailService } from '../utils/email.service';
+import { SmtpEmailService } from '../utils/email.service';
 import { systemService } from '../../system/system.service';
 import request from 'supertest';
 import app from '../../../app';
@@ -27,6 +27,24 @@ describe('TOTP Utility (RFC 6238)', () => {
     assert.equal(token.length, 6);
     assert.equal(verifyTotpCode(secret, token, fixedMs), true);
     assert.equal(verifyTotpCode(secret, '000000', fixedMs), false);
+  });
+
+  it('SmtpEmailService strips accidental Render quotes from SMTP_FROM sender strings', () => {
+    const mail = new SmtpEmailService();
+    const parsedQuoted = mail.resolveFromAddress(
+      '"heavydriver2030@gmail.com"',
+      '"DropLink Admin <heavydriver2030@gmail.com>"'
+    );
+    assert.deepEqual(parsedQuoted, {
+      name: 'DropLink Admin',
+      address: 'heavydriver2030@gmail.com',
+    });
+
+    const parsedPlain = mail.resolveFromAddress('heavydriver2030@gmail.com', '');
+    assert.deepEqual(parsedPlain, {
+      name: 'DropLink Admin',
+      address: 'heavydriver2030@gmail.com',
+    });
   });
 });
 
