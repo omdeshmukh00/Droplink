@@ -2,11 +2,20 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Users, ArrowRight } from 'lucide-react';
+import { Users, ArrowRight, Wrench } from 'lucide-react';
+import { useSystemStatus } from '@/hooks/useSystemStatus';
 
 export const BulkCard: React.FC = () => {
+  const status = useSystemStatus();
+  const isMaint = status.maintenance.all || status.maintenance.bulk;
   return (
-    <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-md hover:shadow-lg transition-all flex flex-col justify-between group">
+    <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-md hover:shadow-lg transition-all flex flex-col justify-between group relative">
+      {isMaint && (
+        <span className="absolute top-3.5 right-3.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-extrabold uppercase tracking-wider">
+          <Wrench className="w-3 h-3" />
+          Maintenance
+        </span>
+      )}
       <div>
         <div className="w-12 h-12 bg-purple-100 text-purple-600 rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
           <Users className="w-6 h-6 stroke-[2]" />

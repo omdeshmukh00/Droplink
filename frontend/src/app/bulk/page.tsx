@@ -11,6 +11,8 @@ import { saveBulkFileBlob, getAllBulkFiles, deleteBulkFileBlob, clearSessionBlob
 import JSZip from 'jszip';
 import axios from 'axios';
 import { getApiUrl } from '@/config/api';
+import { useSystemStatus } from '@/hooks/useSystemStatus';
+import { MaintenanceNotice } from '@/components/MaintenanceNotice';
 
 interface UserInfo {
   participantId: string;
@@ -43,6 +45,7 @@ function formatFileSize(bytes: number): string {
 }
 
 function BulkPageContent() {
+  const systemStatus = useSystemStatus();
   const searchParams = useSearchParams();
   const codeFromUrl = searchParams.get('code') || '';
 
@@ -868,6 +871,15 @@ function BulkPageContent() {
       setTimeout(() => setCopySuccess(false), 2000);
     }
   };
+
+  if (systemStatus.maintenance.all || systemStatus.maintenance.bulk) {
+    return (
+      <MaintenanceNotice
+        modeLabel="Bulk Transfer"
+        message={systemStatus.maintenance.message}
+      />
+    );
+  }
 
   return (
     <Container maxWidth="7xl" className="py-6 space-y-6">

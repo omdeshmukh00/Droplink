@@ -24,6 +24,8 @@ import { WebRTCPeerManager, WebRTCTransferProgress } from '@/utils/webrtc';
 import { getDefaultDeviceName } from '@/utils/systemInfo';
 import axios from 'axios';
 import { getApiUrl } from '@/config/api';
+import { useSystemStatus } from '@/hooks/useSystemStatus';
+import { MaintenanceNotice } from '@/components/MaintenanceNotice';
 
 type ConnectionState =
   | 'idle'
@@ -45,6 +47,7 @@ function formatFileSize(bytes: number): string {
 }
 
 export default function SendPage() {
+  const systemStatus = useSystemStatus();
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -479,6 +482,15 @@ export default function SendPage() {
       setTimeout(() => setCopied(false), 2000);
     }
   };
+
+  if (systemStatus.maintenance.all || systemStatus.maintenance.send) {
+    return (
+      <MaintenanceNotice
+        modeLabel="Send Files"
+        message={systemStatus.maintenance.message}
+      />
+    );
+  }
 
   return (
     <Container maxWidth="7xl" className="py-4">

@@ -8,8 +8,11 @@ import { getApiUrl } from '@/config/api';
 import { socketClient } from '@/services/socketClient';
 import { WebRTCPeerManager, formatSpeed, formatETA, formatBytes } from '@/utils/webrtc';
 import { getDefaultDeviceName } from '@/utils/systemInfo';
+import { useSystemStatus } from '@/hooks/useSystemStatus';
+import { MaintenanceNotice } from '@/components/MaintenanceNotice';
 
 export default function ReceivePage() {
+  const systemStatus = useSystemStatus();
   const [shareCodeInput, setShareCodeInput] = useState('');
   const [urlDeepLinkCode, setUrlDeepLinkCode] = useState('');
   const [error, setError] = useState('');
@@ -320,6 +323,15 @@ export default function ReceivePage() {
       }
     };
   }, [activeShareId, pairingCode, receiverName]);
+
+  if (systemStatus.maintenance.all || systemStatus.maintenance.receive) {
+    return (
+      <MaintenanceNotice
+        modeLabel="Receive Files"
+        message={systemStatus.maintenance.message}
+      />
+    );
+  }
 
   return (
     <Container maxWidth="lg" className="py-6">

@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import axios from 'axios';
 import { Sparkles, Send, X, Bot, Trash2, Loader2, AlertCircle } from 'lucide-react';
 import { getApiUrl } from '@/config/api';
+import { useSystemStatus } from '@/hooks/useSystemStatus';
 
 interface ChatMessage {
   id: string;
@@ -27,6 +28,7 @@ const WELCOME_MESSAGE: ChatMessage = {
 
 export function AiChatbot() {
   const pathname = usePathname();
+  const systemStatus = useSystemStatus();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [input, setInput] = useState('');
@@ -43,7 +45,7 @@ export function AiChatbot() {
 
   const sendMessage = async (rawText?: string) => {
     const trimmed = (rawText ?? input).trim();
-    if (!trimmed || isLoading) return;
+    if (!trimmed || isLoading || !systemStatus.aiEnabled) return;
 
     msgCounterRef.current += 1;
     const userMsg: ChatMessage = {
@@ -117,7 +119,14 @@ export function AiChatbot() {
     setErrorMsg(null);
   };
 
+  if (pathname?.startsWith('/admin')) {
+    return null;
+  }
+
   if (!isOpen) {
+    if (!systemStatus.aiEnabled) {
+      return null;
+    }
     return (
       <button
         type="button"
@@ -190,7 +199,7 @@ export function AiChatbot() {
           );
         })}
 
-        {messages.length === 1 && !isLoading && (
+        {messages.length === 1 && !isLoading && systemStatus.aiEnabled && (
           <div className="pt-1 flex flex-wrap gap-1.5">
             {QUICK_PROMPTS.map((prompt) => (
               <button
@@ -214,6 +223,13 @@ export function AiChatbot() {
           </div>
         )}
 
+        {!systemStatus.aiEnabled && (
+          <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+            <span>DropLink AI Assistant is currently disabled by the administrator.</span>
+          </div>
+        )}
+
         {errorMsg && (
           <div className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-500" />
@@ -233,14 +249,16 @@ export function AiChatbot() {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask DropLink AI..."
+          placeholder={
+            systemStatus.aiEnabled ? 'Ask DropLink AI...' : 'DropLink AI disabled by admin'
+          }
           maxLength={2000}
-          disabled={isLoading}
+          disabled={isLoading || !systemStatus.aiEnabled}
           className="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 focus:bg-white transition-colors"
         />
         <button
           type="submit"
-          disabled={!input.trim() || isLoading}
+          disabled={!input.trim() || isLoading || !systemStatus.aiEnabled}
           aria-label="Send message"
           className="p-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors cursor-pointer shrink-0"
         >
