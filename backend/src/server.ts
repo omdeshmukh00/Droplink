@@ -19,7 +19,11 @@ async function bootstrap() {
   await databaseService.connect();
 
   // 1b. Seed main admin (heavydriver2030@gmail.com) into admin_users (Mongo + Supabase)
-  await adminService.ensureMainAdminSeeded();
+  try {
+    await adminService.ensureMainAdminSeeded();
+  } catch (err) {
+    logger.warn('⚠️ Main admin startup seed deferred:', err);
+  }
 
   // 2. Create HTTP Server
   const server = http.createServer(app);
