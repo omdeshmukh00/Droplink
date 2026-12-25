@@ -9,7 +9,31 @@ import {
   Zap,
   Lock,
   ShieldCheck,
+  Code2,
+  ExternalLink,
 } from 'lucide-react';
+
+const GithubSocialIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      fillRule="evenodd"
+      d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
+      clipRule="evenodd"
+    />
+  </svg>
+);
+
+const InstagramSocialIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7.75 2h8.5A5.75 5.75 0 0122 7.75v8.5A5.75 5.75 0 0116.25 22h-8.5A5.75 5.75 0 012 16.25v-8.5A5.75 5.75 0 017.75 2zm0 1.8A3.95 3.95 0 003.8 7.75v8.5a3.95 3.95 0 003.95 3.95h8.5a3.95 3.95 0 003.95-3.95v-8.5a3.95 3.95 0 00-3.95-3.95h-8.5zm9.1 1.45a1.2 1.2 0 110 2.4 1.2 1.2 0 010-2.4zM12 7a5 5 0 110 10 5 5 0 010-10zm0 1.8a3.2 3.2 0 100 6.4 3.2 3.2 0 000-6.4z" />
+  </svg>
+);
+
+const LinkedInSocialIcon = ({ className = 'w-4 h-4' }: { className?: string }) => (
+  <svg className={className} fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M19 3a2 2 0 012 2v14a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h14m-.5 15.5v-5.3a3.26 3.26 0 00-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 011.4 1.4v4.93h2.75M6.88 8.56a1.68 1.68 0 001.68-1.68c0-.93-.75-1.69-1.68-1.69a1.69 1.69 0 00-1.69 1.69c0 .93.76 1.68 1.69 1.68m1.39 9.94v-8.37H5.5v8.37h2.77z" />
+  </svg>
+);
 
 // Roadmap Top-Right Mountain Illustration SVG matching Img 3
 const MountainIllustration = () => (
@@ -187,13 +211,74 @@ export default function AboutPage() {
               <p className="text-xs text-slate-500 max-w-xs leading-relaxed">
                 Save and manage your files securely in the cloud with complete control.
               </p>
-              <span className="text-xs font-bold text-emerald-600 pt-1">Q4 2025</span>
+              <span className="text-xs font-bold text-emerald-600 pt-1">Live</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* 4. Our Promise Banner Card */}
+      {/* 4. Developer Section Card */}
+      <div className="bg-[#FCFBFE] rounded-2xl sm:rounded-3xl p-5 sm:p-8 border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+        <div className="flex items-start sm:items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+            <Code2 className="w-7 h-7" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+                Om Deshmukh
+              </h2>
+              <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">
+                @omdeshmukh00
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm font-semibold text-blue-600">
+              Creator &amp; Full-Stack Developer of DropLink
+            </p>
+            <p className="text-xs sm:text-sm text-slate-600 max-w-xl leading-relaxed">
+              Built DropLink across Web (Next.js), Android (Flutter + native Kotlin), and Node.js WebRTC signaling with dual-database resilience, Bulk Classroom transfer, and DropLink AI.
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <a
+            href="https://github.com/omdeshmukh00"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Om Deshmukh on GitHub"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs"
+          >
+            <GithubSocialIcon className="w-4 h-4" />
+            <span>GitHub</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+          </a>
+          <a
+            href="http://instagram.com/omdeshmukh00"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Om Deshmukh on Instagram"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-pink-600 to-rose-500 hover:from-pink-700 hover:to-rose-600 text-white text-xs sm:text-sm font-bold transition-colors shadow-xs"
+          >
+            <InstagramSocialIcon className="w-4 h-4" />
+            <span>Instagram</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+          </a>
+          <a
+            href="https://www.linkedin.com/in/omdeshmukh00/"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Om Deshmukh on LinkedIn"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#0A66C2] hover:bg-[#0958A8] text-white text-xs sm:text-sm font-bold transition-colors shadow-xs"
+          >
+            <LinkedInSocialIcon className="w-4 h-4" />
+            <span>LinkedIn</span>
+            <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+          </a>
+        </div>
+      </div>
+
+      {/* 5. Our Promise Banner Card */}
       <div className="bg-blue-50/70 border border-blue-100 rounded-2xl p-4 sm:p-5 flex items-center gap-3.5 sm:gap-4 shadow-2xs">
         <div className="w-10 h-10 bg-white text-blue-600 rounded-xl flex items-center justify-center shrink-0 border border-blue-100 shadow-xs">
           <ShieldCheck className="w-5 h-5" />

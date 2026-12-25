@@ -1,31 +1,22 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import Image from 'next/image';
 
 export const Hero: React.FC = () => {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setMounted(true);
-  }, []);
-
   return (
     <div suppressHydrationWarning className="text-center mb-3 sm:mb-4 flex flex-col items-center max-w-full overflow-hidden">
-      {/* Hero Logo Squircle matching Img 2 */}
-      <div suppressHydrationWarning className="w-14 h-14 sm:w-16 sm:h-16 relative mb-2.5 transition-transform hover:scale-105 duration-300">
-        {mounted && (
-          <Image
-            src="/DropLink-logo.png"
-            alt="DropLink Brand Logo"
-            width={64}
-            height={64}
-            className="w-full h-full object-contain rounded-2xl select-none pointer-events-none"
-            priority
-            draggable={false}
-          />
-        )}
+      {/* Hero Logo Squircle matching exact 1:1 ratio */}
+      <div className="w-16 h-16 aspect-square flex items-center justify-center relative mb-2.5 transition-transform hover:scale-105 duration-300">
+        <Image
+          src="/DropLink-logo.png"
+          alt="DropLink Brand Logo"
+          width={64}
+          height={64}
+          className="w-full h-full aspect-square object-contain select-none pointer-events-none"
+          priority
+          draggable={false}
+        />
       </div>
 
       {/* Main Title - DropLink with blue Link matching Navbar */}

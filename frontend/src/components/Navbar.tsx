@@ -88,18 +88,20 @@ export const Navbar: React.FC = () => {
         {/* Brand Logo */}
         <Link
           href="/"
-          className="flex items-center gap-2.5 group transition-all"
+          className="flex items-center gap-2.5 group transition-all shrink-0"
         >
-          <Image
-            src="/DropLink-logo.png"
-            alt="DropLink Logo"
-            width={38}
-            height={38}
-            className="w-9 h-9 object-contain rounded-xl group-hover:scale-105 transition-transform select-none pointer-events-none"
-            priority
-            draggable={false}
-          />
-          <span className="text-slate-900 font-extrabold tracking-tight text-xl sm:text-2xl">
+          <span className="w-9 h-9 aspect-square shrink-0 inline-flex items-center justify-center">
+            <Image
+              src="/DropLink-logo.png"
+              alt="DropLink Logo"
+              width={36}
+              height={36}
+              className="w-full h-full aspect-square object-contain group-hover:scale-105 transition-transform select-none pointer-events-none"
+              priority
+              draggable={false}
+            />
+          </span>
+          <span className="text-slate-900 font-extrabold tracking-tight leading-none text-xl sm:text-2xl">
             Drop<span className="text-blue-600">Link</span>
           </span>
         </Link>
