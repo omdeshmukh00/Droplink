@@ -101,11 +101,26 @@ export class SmtpEmailService {
             fromName: fromObj.name,
             fromEmail: fromObj.address,
           }),
-          signal: AbortSignal.timeout(12000),
+          redirect: 'follow',
+          signal: AbortSignal.timeout(15000),
         });
+        const bodyText = (await res.text()).trim();
         if (!res.ok) {
-          const text = await res.text();
-          throw new Error(`HTTP ${res.status}: ${text.slice(0, 180)}`);
+          throw new Error(`HTTP ${res.status}: ${bodyText.slice(0, 180)}`);
+        }
+        if (/^\s*<!doctype\s+html|<html/i.test(bodyText)) {
+          throw new Error(
+            'Apps Script redirected to Google Login. Redeploy the Web App with "Execute as: Me" and "Who has access: Anyone".'
+          );
+        }
+        if (/^unauthorized$/i.test(bodyText)) {
+          throw new Error('Webhook secret mismatch (Unauthorized).');
+        }
+        if (bodyText.startsWith('{')) {
+          const parsed = JSON.parse(bodyText) as { ok?: boolean; sent?: boolean; error?: string };
+          if (parsed.ok === false || parsed.sent === false || parsed.error) {
+            throw new Error(parsed.error || 'Email webhook rejected request.');
+          }
         }
         logger.info(`📧 [Webhook] ${params.logTag} -> ${params.toEmail}`);
         return { sent: true };

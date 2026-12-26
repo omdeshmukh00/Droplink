@@ -10,6 +10,7 @@ import {
 import { AdminService, AdminAuthError } from '../admin.service';
 import type { AdminRepository, AdminUserRecord } from '../admin.repository';
 import { SmtpEmailService } from '../utils/email.service';
+import { env } from '../../../config/env';
 import { systemService } from '../../system/system.service';
 import request from 'supertest';
 import app from '../../../app';
@@ -45,6 +46,59 @@ describe('TOTP Utility (RFC 6238)', () => {
       name: 'DropLink Admin',
       address: 'heavydriver2030@gmail.com',
     });
+  });
+
+  it('SmtpEmailService sends via EMAIL_WEBHOOK_URL and rejects Google login HTML or secret mismatches', async () => {
+    const mail = new SmtpEmailService();
+    const prevUrl = env.EMAIL_WEBHOOK_URL;
+    const prevSecret = env.EMAIL_WEBHOOK_SECRET;
+    const prevFetch = globalThis.fetch;
+
+    try {
+      env.EMAIL_WEBHOOK_URL = 'https://script.google.com/macros/s/test-deploy/exec';
+      env.EMAIL_WEBHOOK_SECRET = 'sec_123';
+
+      globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body || '{}'));
+        assert.equal(body.secret, 'sec_123');
+        assert.equal(body.to, 'user@example.com');
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }) as typeof fetch;
+
+      const okRes = await mail.dispatchEmail({
+        toEmail: 'user@example.com',
+        subject: 'OTP',
+        html: '<p>123456</p>',
+        logTag: 'TEST',
+      });
+      assert.equal(okRes.sent, true);
+
+      globalThis.fetch = (async () =>
+        new Response('<!doctype html><html>Sign in</html>', { status: 200 })) as typeof fetch;
+      const htmlRes = await mail.dispatchEmail({
+        toEmail: 'user@example.com',
+        subject: 'OTP',
+        html: '<p>123456</p>',
+        logTag: 'TEST',
+      });
+      assert.equal(htmlRes.sent, false);
+      assert.ok(htmlRes.errorMessage?.includes('Who has access: Anyone'));
+
+      globalThis.fetch = (async () =>
+        new Response('Unauthorized', { status: 200 })) as typeof fetch;
+      const unauthRes = await mail.dispatchEmail({
+        toEmail: 'user@example.com',
+        subject: 'OTP',
+        html: '<p>123456</p>',
+        logTag: 'TEST',
+      });
+      assert.equal(unauthRes.sent, false);
+      assert.ok(unauthRes.errorMessage?.includes('Unauthorized'));
+    } finally {
+      env.EMAIL_WEBHOOK_URL = prevUrl;
+      env.EMAIL_WEBHOOK_SECRET = prevSecret;
+      globalThis.fetch = prevFetch;
+    }
   });
 });
 
